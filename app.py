@@ -20,6 +20,7 @@ from core.runtime_env import (
     read_version_info,
     record_error,
     resolve_app_port,
+    resolve_python_exe,
     setup_logging,
 )
 
@@ -153,6 +154,38 @@ def favicon():
     return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
 
 
+_FUNASR_AVAILABLE_CACHE: bool | None = None
+
+
+def _is_funasr_available() -> bool:
+    """Check if FunASR is installed in current Python or configured TTS/worker Python."""
+    global _FUNASR_AVAILABLE_CACHE
+    if _FUNASR_AVAILABLE_CACHE is not None:
+        return _FUNASR_AVAILABLE_CACHE
+    import importlib.util
+    import subprocess
+    import sys
+
+    if importlib.util.find_spec("funasr") is not None:
+        _FUNASR_AVAILABLE_CACHE = True
+        return True
+
+    worker_py = resolve_python_exe(("TTS_ENV_PYTHON", "TTS_PYTHON"))
+    try:
+        if worker_py.is_file() and worker_py.resolve() != Path(sys.executable).resolve():
+            proc = subprocess.run(
+                [str(worker_py), "-c", "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('funasr') else 1)"],
+                capture_output=True,
+                timeout=8,
+            )
+            _FUNASR_AVAILABLE_CACHE = proc.returncode == 0
+            return _FUNASR_AVAILABLE_CACHE
+    except Exception:
+        pass
+    _FUNASR_AVAILABLE_CACHE = False
+    return False
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     import importlib.util
@@ -164,7 +197,7 @@ def health() -> dict[str, Any]:
         "ffmpeg_ok": ffmpeg_ok,
         "ffmpeg_msg": ffmpeg_msg,
         "installed_asr": {
-            "funasr": importlib.util.find_spec("funasr") is not None,
+            "funasr": _is_funasr_available(),
             "onnx": importlib.util.find_spec("sherpa_onnx") is not None,
             "whisper": importlib.util.find_spec("faster_whisper") is not None,
         },

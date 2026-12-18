@@ -60,7 +60,6 @@ pip install -r requirements.txt
 3. 启动控制台：
    ```bash
    python app.py
-   # Windows 也可直接运行 start_console.bat 或 start.bat
    ```
 
 ### 使用与排错提示
@@ -124,7 +123,6 @@ pip install -r requirements.txt
 3. Start the studio:
    ```bash
    python app.py
-   # On Windows you can also run start_console.bat or start.bat
    ```
 
 ### Diagnostics & Troubleshooting
