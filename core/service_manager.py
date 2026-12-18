@@ -120,7 +120,7 @@ class _ManagedService:
         if not cwd_path.is_dir():
             return False, "未检测到本地引擎，请使用完整整合包或按文档配置路径"
         if not Path(self.spec.cmd[0]).is_file():
-            return False, "未检测到便携 Python 运行时，请先执行 install.bat"
+            return False, "未检测到可用 Python 运行时，请按 README 配置 .venv 或使用完整整合包"
         if self.spec.marker_files:
             has_marker = any((cwd_path / m).exists() for m in self.spec.marker_files)
             if not has_marker:

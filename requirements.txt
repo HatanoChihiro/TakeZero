@@ -1,4 +1,19 @@
-faster-whisper>=1.0.3
-openai>=1.50.0
-gradio>=4.44.0
+fastapi>=0.112.2,<1
+starlette>=0.38.6,<1
+uvicorn>=0.30.6,<1
+python-multipart>=0.0.9
 python-dotenv>=1.0.1
+pydantic>=2.7,<3
+openai>=1.50.0
+httpx>=0.27.0
+numpy>=1.26,<2.3
+soundfile>=0.12.1
+huggingface_hub>=0.24.0
+
+# 语音识别引擎（按需安装，轻薄本/无独显推荐 sherpa-onnx）
+sherpa-onnx>=1.10.0
+faster-whisper>=1.0.3
+
+# 可选：GPU 中文热词引擎（需提前按显卡版本安装 PyTorch）
+# funasr
+# modelscope

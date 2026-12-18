@@ -1,76 +1,140 @@
-# TakeZero · 一遍过 — AI 口播智能粗剪与语音补录控制台
+# TakeZero · 一遍过
 
-面向 Windows 的本地化 AI 口播视频粗剪、逐字稿精修、零样本 AI 补录/全片重配与精准字幕导出工具。
+> Local-first AI talking-head rough-cut, interactive transcript editing, mic/AI voice overdubbing, and zero-drift subtitle/timeline export studio.  
+> 本地优先的 AI 口播智能粗剪、交互式逐字稿精修、手动/AI 语音补录与零漂移字幕工程导出工具。
 
-## 核心特性
+[简体中文](#简体中文) | [English](#english) · [License (GNU GPL-3.0)](./LICENSE) · [Third-Party Licenses](./THIRD_PARTY_LICENSES.md)
 
-- **多引擎语音听写**：支持 `FunASR Paraformer-zh`（GPU + 原生热词 + 句级时间戳）、`sherpa-onnx Paraformer-zh`（轻量极速）与 `faster-whisper`（`large-v3-turbo` / `medium` 等），听写缓存与热词预设统一保存在 `./userdata/`。
-- **AI / 本地规则粗剪与字幕校对**：
-  - 支持 **本地规则（免 AI / 0 配置）** 极速离线粗剪（自动去口癖、跨句前缀重录检测、热词同音/大小写校对），也支持国内直连 OpenAI 兼容接口（DeepSeek / 硅基流动 / 阿里云百炼 / 本地 Ollama / Gemini / OpenAI）以及本地 CLI（`agy`、`Codex CLI`、`Claude Code CLI`），内置「测试连通性」一键验证。
+---
+
+<a id="简体中文"></a>
+## 简体中文
+
+![TakeZero · 一遍过（中文深色主题）](./docs/images/ui-zh-dark.png)
+
+### 核心特性
+
+- **多引擎语音听写**：支持 `sherpa-onnx Paraformer-zh`（纯 CPU 轻量极速，适合轻薄本）、`faster-whisper`（多语种）与 `FunASR Paraformer-zh`（GPU + 原生热词 + 句级时间戳），听写缓存与热词预设统一保存在 `./userdata/`。
+- **规则 / AI 语义粗剪与校对**：
+  - 支持 **本地规则（免 AI / 0 配置）** 极速离线粗剪（自动去口癖、跨句前缀重录检测、热词同音/大小写校对），也支持 OpenAI 兼容接口（DeepSeek / 硅基流动 / 阿里云百炼 / 本地 Ollama / Gemini / OpenAI）以及本地 CLI（`agy`、`Codex CLI`、`Claude Code CLI`），内置「测试连通性」一键验证。
   - 自动识别重录、换措辞重说、口癖与句内局部卡壳（词级删词），同步完成专有名词热词校对与长句逗号断句。
-- **剪映风交互式逐字稿精修**：
+- **交互式逐字稿精修**：
   - HTTP Range 本地流式预览、自动跳过已删片段、左键定位播放、右键整句删/留、拖选文字局部删词、双击行内编辑字幕。
   - 深色 / 浅色双主题与中英双语切换，设置与热词预设自动持久化至 `./userdata/preferences.json`。
-- **多方式语音补录 / 全片重配（能力边界与硬件要求）**：
-  - **手动补录（零显卡门槛，全机型可用）**：选中任意句子后可直接在网页点击 **「麦克风补录」** 或 **「传音频替换」**（`.wav/.mp3/.m4a`），实时试听并按新音频时长自动变速对齐画面。
-  - **本地 AI 声音克隆**：内置底部横向「服务控制台」，自动探测本地 `IndexTTS-2`（`:8000`，建议 **6～8GB+ N 卡与 16GB 内存**）与 `GPT-SoVITS`（`:9880`，推理最低 **4GB N 卡**）安装状态；未安装引擎将禁用启动按钮并提示来源，不会报错崩溃。
-  - **导出画面对齐**：**导出时按配音时长自动变速对齐画面**（不修改说话人口型）。
-  - *合规提示：声音补录仅限用于本人或已获授权的音视频素材修正。*
-- **高速精准导出与轻薄本友好**：
+- **多方式语音补录与画面对齐**：
+  - **手动补录（零显卡门槛）**：选中任意句子即可在网页点击 **「麦克风补录」** 直接录音或 **「传音频替换」**（`.wav/.mp3/.m4a`），实时试听。
+  - **本地 AI 声音克隆**：内置底部「服务控制台」，支持对接本地 `IndexTTS-2`（`:8000`，建议 6～8GB+ N 卡与 16GB 内存）、`GPT-SoVITS`（`:9880`，推理最低 4GB N 卡）或 `OpenAI 兼容 TTS`。
+  - **导出对齐**：**导出时按配音时长自动变速对齐画面**（不修改说话人口型）。*声音补录仅限用于本人或已获授权的音视频素材修正。*
+- **高速精准导出与零 C 盘缓存**：
   - 多路并行 `h264_nvenc`（无独显自动回退 `libx264`，支持勾选 **「低占用导出」** 限制 CPU 并发与线程防轻薄本卡顿）切片 + MPEG-TS 无损拼接；临时切片固定在 `./cache/tmp` 并在导出后自动清理。
-  - 所有模型与依赖缓存（`HF_HOME`、`MODELSCOPE_CACHE`、`TORCH_HOME`、`TIMM_CACHE_DIR`、`UV_CACHE_DIR`、`PIP_CACHE_DIR`、`XDG_CACHE_HOME`）全部锁定项目内部 `./cache/`，不污染 C 盘。
-  - 导出前用 `ffprobe` 实测每段物理时长消除累计漂移，同步输出防英文截断、防单字孤立的短行 `.srt` 字幕与剪辑软件通用 `.edl` 工程文件。
+  - 模型与依赖缓存（`HF_HOME`、`MODELSCOPE_CACHE`、`TORCH_HOME`、`TIMM_CACHE_DIR`、`UV_CACHE_DIR`、`PIP_CACHE_DIR`、`XDG_CACHE_HOME`）全部锁定项目内部 `./cache/`。
+  - 导出前用 `ffprobe` 实测每段物理时长消除累计漂移，同步输出防英文截断、防单字孤立的短行 `.srt` 字幕与 `.edl` 工程文件。
+
+### 安装与运行
+
+#### 1. 前置环境
+- **Python 3.10+**（推荐 3.10～3.12）
+- **FFmpeg & FFprobe**（加入系统 `PATH`，或放置在 `./runtime/ffmpeg/bin/`）：
+  - Windows：`winget install Gyan.FFmpeg` 或从 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases) 获取
+  - macOS：`brew install ffmpeg`
+
+#### 2. 安装 Python 依赖
+```bash
+# 建议放在纯英文路径下（如 D:\TakeZero）
+python -m venv .venv
+# Windows 激活（macOS/Linux 使用 source .venv/bin/activate）
+.venv\Scripts\activate
+
+pip install -r requirements.txt
+```
+
+> 如需启用 GPU 版 `FunASR` 或本地 `IndexTTS-2`，请先按本机 NVIDIA 显卡安装对应 CUDA 版本的 PyTorch，再安装 `funasr`、`modelscope`。
+
+#### 3. 准备模型（按需）
+- **`sherpa-onnx` 中文轻量模式（推荐轻薄本）**：将 `paraformer-zh`（`model.int8.onnx`、`tokens.txt`）放入 `./models/paraformer-zh/`，将 `ct-punc`（`model.onnx`、`tokens.json`）放入 `./models/ct-punc/`。
+- **`faster-whisper`**：首次运行时自动拉取模型至 `./cache/`（或预先放入 `./models/<model_size>/`）。
+
+#### 4. 配置与启动
+1. 复制 `.env.example` 为 `.env`，按需填入 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`（若使用「本地规则（免 AI）」或本地 Ollama 可留空）。
+2. 如需修改端口，在 `.env` 中设置 `APP_PORT=7861`（默认 `7860`）。
+3. 启动控制台：
+   ```bash
+   python app.py
+   # Windows 也可直接运行 start_console.bat 或 start.bat
+   ```
+
+### 使用与排错提示
+
+- **首启验证**：在左侧「AI 接口 / 本地 CLI」选择「本地规则（免 AI）」、填写 API Key（点击「保存到 .env」）或切换本地 CLI，点击 **「测试连通性」** 验证。
+- **一键脱敏诊断**：点击底部 **「环境自检」** 或 **「复制诊断信息」**，将自动采集版本、GPU/PyTorch/FFmpeg 状态、端口占用与最近 50 行错误日志，并**自动脱敏隐藏所有 Key/Token 与系统用户名**。
+- **路径与显存**：建议放在纯英文路径（避免部分底层推理引擎/滤镜对中文路径兼容异常）；6GB 显存设备使用 `IndexTTS-2` 补录后、导出成片前，可在底部控制台先停止 `IndexTTS-2` 释放显存。
 
 ---
 
-## 一、快速上手（Lite 版 vs Full 整合包）
+<a id="english"></a>
+## English
 
-### 方式 A：Full 买断离线整合包（解压即用）
-1. 将压缩包解压到**纯英文路径**（例如 `D:\TakeZero`，**切勿包含中文或特殊字符**，目录支持含空格或整体复制到其他盘符）。
-2. 双击 **`start_console.bat`** 即可自检并启动（会自动检测 `./runtime/python`、`./runtime/ffmpeg` 与端口占用，异常时停驻提示不闪退）。
+![TakeZero Web Studio (English Light Theme)](./docs/images/ui-en-light.png)
 
-### 方式 B：Lite 轻量版（零环境一键安装）
-无需提前安装 Python、Git 或 FFmpeg，解压到纯英文路径后双击根目录 **`install.bat`**：
-1. 自动检测显卡并匹配方案：有 N 卡时自动匹配 PyTorch（RTX 50 系 `cu128`，20–40 系 `cu124`）；**无独显轻薄本自动推荐免 PyTorch 的 `sherpa-onnx` + 轻量 ONNX 模型（~250MB）+ 不装本地 AI TTS（改用麦克风手动补录）**，整套环境仅约 ~500MB。
-2. 自动拉取便携 `uv` 创建可迁移 Python 3.10 运行时至 `./runtime/python`，并注入 Windows `torchaudio` 音频补丁。
-3. 自动下载便携 FFmpeg 至 `./runtime/ffmpeg`。
-4. 按交互选项安装 `FunASR` / `sherpa-onnx` / `faster-whisper` 与可选 `IndexTTS-2` / `GPT-SoVITS` 至 `./engines/` 与 `./models/`。
-5. 自动初始化 `.env` 并在桌面创建快捷方式 **`TakeZero · 一遍过.lnk`**（如系统受限则回退 `TakeZero.lnk`）。
+### Key Features
 
-> 常用安装参数（在 PowerShell 中传给 `deploy/install.ps1`）：
-> - `-SkipModels`：仅部署运行环境，跳过大模型权重下载
-> - `-UseOfficialHF` / `-UseOfficialPyPI`：切换为官方源
-> - `-NoLaunch`：安装完成后不自动启动控制台
+- **Multi-Engine Speech Transcription**: Supports `sherpa-onnx Paraformer-zh` (lightweight CPU-only), `faster-whisper` (multilingual), and `FunASR Paraformer-zh` (GPU + native hotwords + sentence timestamps), with transcription caches and hotword presets stored in `./userdata/`.
+- **Rule-Based & AI Semantic Rough-Cut**:
+  - Includes a zero-config **Local Rules** mode (removes filler words, detects prefix retakes, and applies hotword corrections with no API key or extra VRAM).
+  - Compatible with OpenAI-style APIs (DeepSeek, SiliconFlow, DashScope, local Ollama, Gemini, OpenAI) and local CLIs (`agy`, `Codex CLI`, `Claude Code CLI`) with a built-in **Test Connection** button.
+- **Interactive Transcript Editor**:
+  - HTTP Range streaming preview, auto-skip deleted segments, click-to-seek, right-click segment toggle, drag-to-delete words, and double-click inline subtitle editing.
+  - Bilingual (`ZH` / `EN`) and dual-theme (`Light` / `Dark`) UI; settings and presets automatically persist in `./userdata/preferences.json`.
+- **Flexible Voice Overdubbing (Mic + Upload + Local TTS)**:
+  - **Manual Overdub (No GPU Required)**: Record directly via browser microphone (**Mic Overdub**) or upload `.wav / .mp3 / .m4a` clips (**Upload Audio**) for any selected sentence.
+  - **Local Voice Cloning**: Built-in service dock supports `IndexTTS-2` (`:8000`, 6–8GB+ NVIDIA VRAM recommended), `GPT-SoVITS` (`:9880`, 4GB+ VRAM), or OpenAI-compatible TTS endpoints.
+  - **Timeline Alignment**: Export automatically time-stretches video clips to match dubbed audio duration (no lip/mouth modification). *Voice dubbing is strictly intended for your own or authorized materials.*
+- **Fast Zero-Drift Export & Portable Caching**:
+  - Multi-worker `h264_nvenc` (falls back to `libx264`, with an optional **Low-Resource Export** toggle to throttle CPU usage on thin-and-light laptops) + lossless MPEG-TS concatenation in `./cache/tmp` (cleaned after export).
+  - All cache paths (`HF_HOME`, `MODELSCOPE_CACHE`, `TORCH_HOME`, `TIMM_CACHE_DIR`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`, `XDG_CACHE_HOME`) are pinned inside `./cache/`.
+  - Measures actual physical clip durations via `ffprobe` before stitching to eliminate cumulative drift, exporting crisp short-line `.srt` subtitles and `.edl` timelines.
+
+### Installation & Quick Start
+
+#### 1. Prerequisites
+- **Python 3.10+** (3.10–3.12 recommended)
+- **FFmpeg & FFprobe** (available in `PATH`, or placed under `./runtime/ffmpeg/bin/`):
+  - Windows: `winget install Gyan.FFmpeg` or download from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases)
+  - macOS: `brew install ffmpeg`
+
+#### 2. Install Dependencies
+```bash
+# Use an ASCII-only folder path (e.g. D:\TakeZero)
+python -m venv .venv
+# Windows (on macOS/Linux: source .venv/bin/activate)
+.venv\Scripts\activate
+
+pip install -r requirements.txt
+```
+
+> To use GPU `FunASR` or local `IndexTTS-2`, install the matching CUDA PyTorch wheels for your NVIDIA GPU first, then install `funasr` and `modelscope`.
+
+#### 3. Models (Optional / On Demand)
+- **`sherpa-onnx` lightweight Chinese mode**: Place `paraformer-zh` (`model.int8.onnx`, `tokens.txt`) in `./models/paraformer-zh/` and `ct-punc` (`model.onnx`, `tokens.json`) in `./models/ct-punc/`.
+- **`faster-whisper`**: Downloads automatically into `./cache/` on first run (or place weights in `./models/<model_size>/`).
+
+#### 4. Configure & Launch
+1. Copy `.env.example` to `.env` and set `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` if using a remote API (optional when using **Local Rules** or local Ollama).
+2. Set `APP_PORT=7861` in `.env` if port `7860` is occupied.
+3. Start the studio:
+   ```bash
+   python app.py
+   # On Windows you can also run start_console.bat or start.bat
+   ```
+
+### Diagnostics & Troubleshooting
+
+- **Sanitized Diagnostics**: Click **Diagnostics** or **Copy Diagnostics** in the bottom bar to collect version, GPU/PyTorch/FFmpeg status, port state, and the last 50 error log lines with all API keys, tokens, and OS usernames automatically masked.
+- **ASCII Path Notice**: Keep the folder under an ASCII-only path to avoid path-encoding issues in underlying audio/video engines.
 
 ---
 
-## 二、日常使用、端口配置与排错
+## License / 开源协议
 
-1. **启动与自定义端口**：双击桌面快捷方式 `TakeZero · 一遍过` 或根目录 `start_console.bat` 启动（默认 `http://127.0.0.1:7860`）。如需更换端口，在 `.env` 中设置 `APP_PORT=7861`（同时兼容 `PORT`）。
-2. **首启配置与连通性测试**：在左侧「AI 接口 / 本地 CLI」配置 API Key（点击「保存到 .env」）或选择本地 CLI，点击 **「测试连通性」** 验证耗时与配置有效性。
-3. **一键脱敏诊断**：遇到环境或运行问题时，点击页面底部的 **「环境自检」** 或 **「复制诊断信息」**，将自动采集版本、GPU/PyTorch/FFmpeg 状态、端口占用与最近 50 行错误日志，并**自动脱敏隐藏所有 Key/Token 与系统用户名**。
-4. 详细使用说明与常见报错排查请阅读 [使用与排错指南.md](./使用与排错指南.md)；第三方组件与商用分发授权详见 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)。
-
----
-
-## 三、发布打包与无损升级（维护者用）
-
-- **双轨发布打包**（`deploy/package_release.ps1`，内置 `.env` 与密钥防泄漏扫描门禁）：
-  ```powershell
-  # 打包 Lite 轻量版（输出到 ./dist/）
-  powershell -ExecutionPolicy Bypass -File .\deploy\package_release.ps1 -Edition Lite
-
-  # 打包 Full 离线整合包（打包前自动校验 runtime/engines/models 非空）
-  powershell -ExecutionPolicy Bypass -File .\deploy\package_release.ps1 -Edition Full
-  ```
-- **无损覆盖升级**（`deploy/apply_update.ps1`，严格保留 `.env`、`./userdata/`、`./models/`、`./outputs/`）：
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\deploy\apply_update.ps1 -UpdateSource .\TakeZero-v1.0.1-lite-win64.zip
-  ```
-
----
-
-## 四、开源协议与第三方声明
-
-- 本项目主程序代码基于 **[GNU GPL-3.0](./LICENSE)** 开源发布；允许免费获取源码及针对一键环境整合包、教程与技术支持进行合法商业分发，衍生分发须继续遵循 GPL-3.0 协议。
-- 整合包若随附 `gyan.dev` 便携版 FFmpeg（GPL-3.0），对应版本源码可通过 [FFmpeg 官方源码仓库](https://ffmpeg.org/download.html) 与 [gyan.dev 发行页面](https://www.gyan.dev/ffmpeg/builds/) 获取；第三方模型权重（`IndexTTS-2`、`FunASR` / `Paraformer-zh`、`Whisper` 等）仍受各自上游协议约束，详见 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)。
+- Released under **[GNU GPL-3.0](./LICENSE)**.
+- Third-party components and model weight license details are documented in [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).

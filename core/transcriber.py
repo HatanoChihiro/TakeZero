@@ -47,7 +47,7 @@ def check_ffmpeg() -> tuple[bool, str]:
         missing.append("ffprobe")
 
     hint = (
-        f"未检测到 {', '.join(missing)}，请运行 install.bat 部署便携版 FFmpeg，或将其加入系统 PATH：\n"
+        f"未检测到 {', '.join(missing)}，请按 README 将 FFmpeg 放入 ./runtime/ffmpeg/bin 或加入系统 PATH：\n"
         "- Windows: 运行 `winget install Gyan.FFmpeg` 或从 https://www.gyan.dev/ffmpeg/builds/ 下载并配置环境变量\n"
         "- macOS: 运行 `brew install ffmpeg`"
     )
