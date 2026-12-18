@@ -1,0 +1,41 @@
+# Environment & secrets
+.env
+.env.local
+*.local
+
+# Python & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Portable runtime, engines, models & release output
+runtime/
+engines/
+models/
+dist/
+
+# Runtime caches, logs, user data & outputs
+cache/
+.cache/
+logs/
+userdata/
+outputs/
+output/
+
+# Media & OS/IDE files
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.wmv
+*.flv
+*.webm
+*.mp3
+*.wav
+*.m4a
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

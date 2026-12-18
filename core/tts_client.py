@@ -1,0 +1,220 @@
+"""Local TTS client for AI overdubbing & re-voicing (IndexTTS / GPT-SoVITS / OpenAI-compatible)."""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+import wave
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from core.runtime_env import resolve_ffmpeg_bin
+
+TTS_BACKENDS: dict[str, dict[str, str]] = {
+    "indextts": {
+        "label": "IndexTTS（本地 API，免训练零样本推荐）",
+        "default_url": "http://127.0.0.1:8000",
+    },
+    "gpt_sovits": {
+        "label": "GPT-SoVITS（api_v2，微调最像本人）",
+        "default_url": "http://127.0.0.1:9880",
+    },
+    "openai_tts": {
+        "label": "OpenAI 兼容 TTS (/v1/audio/speech)",
+        "default_url": "http://127.0.0.1:8880",
+    },
+}
+
+
+def get_wav_duration(wav_path: str | Path) -> float:
+    """Return WAV audio duration in seconds."""
+    path = Path(wav_path)
+    try:
+        with wave.open(str(path), "rb") as wf:
+            frames = wf.getnframes()
+            sr = wf.getframerate()
+            return frames / float(sr) if sr > 0 else 0.0
+    except Exception:
+        # Fallback to ffprobe for non-PCM / MP3 / OGG responses
+        proc = subprocess.run(
+            [
+                resolve_ffmpeg_bin("ffprobe"),
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        try:
+            return float(proc.stdout.strip())
+        except ValueError:
+            return 0.0
+
+
+def extract_ref_audio(
+    video_path: str | Path,
+    start: float,
+    end: float,
+    output_wav: str | Path,
+) -> Path:
+    """Extract a clean mono 24kHz WAV reference clip from the source video for voice cloning."""
+    output_wav = Path(output_wav)
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    dur = max(1.0, min(12.0, float(end) - float(start)))
+    cmd = [
+        resolve_ffmpeg_bin("ffmpeg"),
+        "-y",
+        "-v",
+        "error",
+        "-ss",
+        f"{max(0.0, float(start)):.3f}",
+        "-i",
+        str(video_path),
+        "-t",
+        f"{dur:.3f}",
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        "24000",
+        "-ac",
+        "1",
+        str(output_wav),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"提取参考音频失败:\n{proc.stderr}")
+    return output_wav
+
+
+def _ensure_wav_48k(raw_audio_bytes: bytes, target_wav: Path) -> Path:
+    """Save returned audio bytes and normalize to 48kHz PCM WAV for seamless FFmpeg muxing."""
+    target_wav.parent.mkdir(parents=True, exist_ok=True)
+    tmp_raw = target_wav.with_suffix(".raw_in")
+    tmp_raw.write_bytes(raw_audio_bytes)
+    try:
+        cmd = [
+            resolve_ffmpeg_bin("ffmpeg"),
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(tmp_raw),
+            "-acodec",
+            "pcm_s16le",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            str(target_wav),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"转换 TTS 音频格式失败:\n{proc.stderr}")
+    finally:
+        tmp_raw.unlink(missing_ok=True)
+    return target_wav
+
+
+def synthesize_segment(
+    text: str,
+    out_dir: str | Path,
+    seg_id: int,
+    backend: str = "indextts",
+    base_url: str = "http://127.0.0.1:8000",
+    ref_audio_path: str = "",
+    ref_text: str = "",
+    timeout: float = 120.0,
+) -> tuple[Path, float]:
+    """
+    Call a local TTS HTTP service to synthesize one segment and return (wav_path, duration_sec).
+    """
+    cleaned_text = (text or "").strip()
+    if not cleaned_text:
+        raise ValueError("配音文本不能为空。")
+
+    url_root = (base_url or "").strip().rstrip("/")
+    if not url_root:
+        raise ValueError("请填写本地 TTS 服务地址（例如 http://127.0.0.1:8000 或 http://127.0.0.1:9880）。")
+
+    ref_clean = (ref_audio_path or "").strip().strip('"').strip("'")
+    if backend in ("indextts", "gpt_sovits") and (not ref_clean or not Path(ref_clean).is_file()):
+        raise FileNotFoundError(
+            f"找不到参考音频文件：{ref_clean or '（未填写）'}。可点击「从当前句提取参考音」自动生成。"
+        )
+
+    digest = hashlib.md5(f"{backend}|{cleaned_text}|{ref_clean}|{ref_text}".encode("utf-8")).hexdigest()[:10]
+    out_wav = Path(out_dir) / f"dub_{seg_id}_{digest}.wav"
+
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            if backend == "gpt_sovits":
+                payload: dict[str, Any] = {
+                    "text": cleaned_text,
+                    "text_lang": "zh",
+                    "ref_audio_path": ref_clean,
+                    "prompt_text": (ref_text or "").strip(),
+                    "prompt_lang": "zh",
+                    "media_type": "wav",
+                    "streaming_mode": False,
+                }
+                resp = client.post(f"{url_root}/tts", json=payload)
+            elif backend == "indextts":
+                # Standard IndexTTS local HTTP API (JSON or multipart)
+                payload = {
+                    "text": cleaned_text,
+                    "audio_path": ref_clean,
+                    "spk_audio_prompt": ref_clean,
+                }
+                resp = client.post(f"{url_root}/tts_url", json=payload)
+                if resp.status_code == 404:
+                    resp = client.post(f"{url_root}/tts", json=payload)
+            else:
+                # OpenAI-compatible /v1/audio/speech
+                payload = {
+                    "model": "tts-1",
+                    "input": cleaned_text,
+                    "voice": ref_clean or "alloy",
+                    "response_format": "wav",
+                }
+                resp = client.post(f"{url_root}/v1/audio/speech", json=payload)
+    except httpx.ConnectError as exc:
+        raise ConnectionError(
+            f"无法连接到本地 TTS 服务（{url_root}）。请确认 {backend} 本地 API 服务已启动。"
+        ) from exc
+
+    if resp.status_code != 200 or not resp.content:
+        err_preview = resp.text[:400] if resp.text else f"HTTP {resp.status_code}"
+        raise RuntimeError(f"本地 TTS 服务返回错误 ({resp.status_code}): {err_preview}")
+
+    _ensure_wav_48k(resp.content, out_wav)
+    dur = get_wav_duration(out_wav)
+    if dur <= 0.05:
+        raise RuntimeError("TTS 返回的音频时长异常（空音频），请检查本地 TTS 服务日志。")
+    return out_wav, round(dur, 3)
+
+
+def save_manual_dub(
+    raw_audio_bytes: bytes,
+    out_dir: str | Path,
+    seg_id: int,
+) -> tuple[Path, float]:
+    """Convert user-recorded or uploaded audio bytes into 48kHz PCM WAV for dub_map."""
+    if not raw_audio_bytes:
+        raise ValueError("上传的音频内容为空。")
+    digest = hashlib.md5(raw_audio_bytes).hexdigest()[:10]
+    out_wav = Path(out_dir) / f"manual_{seg_id}_{digest}.wav"
+    _ensure_wav_48k(raw_audio_bytes, out_wav)
+    dur = get_wav_duration(out_wav)
+    if dur <= 0.05:
+        out_wav.unlink(missing_ok=True)
+        raise RuntimeError("录音或上传音频有效时长过短（<=0.05s），请重新录制。")
+    return out_wav, round(dur, 3)
