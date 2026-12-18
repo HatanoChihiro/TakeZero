@@ -47,6 +47,8 @@ class ServiceSpec:
     extra_env: dict[str, str] = field(default_factory=dict)
 
 
+_GPTSOVITS_PORT = int(os.getenv("GPTSOVITS_PORT", "9880") or "9880")
+
 SERVICE_SPECS: dict[str, ServiceSpec] = {
     "indextts": ServiceSpec(
         id="indextts",
@@ -62,9 +64,9 @@ SERVICE_SPECS: dict[str, ServiceSpec] = {
     "gptsovits": ServiceSpec(
         id="gptsovits",
         name="GPT-SoVITS",
-        port=9880,
+        port=_GPTSOVITS_PORT,
         cwd=str(resolve_project_path(os.getenv("GPTSOVITS_DIR", ""), "engines/GPT-SoVITS")),
-        cmd=[_TTS_PYTHON, "api_v2.py", "-a", "127.0.0.1", "-p", "9880"],
+        cmd=[_TTS_PYTHON, "api_v2.py", "-a", "127.0.0.1", "-p", str(_GPTSOVITS_PORT)],
         marker_files=("api_v2.py",),
     ),
 }

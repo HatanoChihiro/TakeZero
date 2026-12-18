@@ -228,10 +228,11 @@ def collect_diagnostics() -> dict[str, Any]:
 
     app_port = resolve_app_port()
     indextts_port = int(os.getenv("INDEXTTS_PORT", "8000") or "8000")
+    gptsovits_port = int(os.getenv("GPTSOVITS_PORT", "9880") or "9880")
     ports = {
         str(app_port): is_port_open(app_port),
         str(indextts_port): is_port_open(indextts_port),
-        "9880": is_port_open(9880),
+        str(gptsovits_port): is_port_open(gptsovits_port),
     }
 
     raw_main_errs = get_recent_main_errors(50)

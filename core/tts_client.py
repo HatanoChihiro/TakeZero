@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 import wave
 from pathlib import Path
@@ -12,14 +13,17 @@ import httpx
 
 from core.runtime_env import resolve_ffmpeg_bin
 
+_INDEXTTS_PORT = int(os.getenv("INDEXTTS_PORT", "8000") or "8000")
+_GPTSOVITS_PORT = int(os.getenv("GPTSOVITS_PORT", "9880") or "9880")
+
 TTS_BACKENDS: dict[str, dict[str, str]] = {
     "indextts": {
         "label": "IndexTTS（本地 API，免训练零样本推荐）",
-        "default_url": "http://127.0.0.1:8000",
+        "default_url": f"http://127.0.0.1:{_INDEXTTS_PORT}",
     },
     "gpt_sovits": {
         "label": "GPT-SoVITS（api_v2，微调最像本人）",
-        "default_url": "http://127.0.0.1:9880",
+        "default_url": f"http://127.0.0.1:{_GPTSOVITS_PORT}",
     },
     "openai_tts": {
         "label": "OpenAI 兼容 TTS (/v1/audio/speech)",
