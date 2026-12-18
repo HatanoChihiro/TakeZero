@@ -359,16 +359,29 @@ def _transcribe_with_paraformer(
 
         tokens = list(getattr(res, "tokens", []) or [])
         timestamps = list(getattr(res, "timestamps", []) or [])
+        valid_ts = len(timestamps) >= len(tokens) and len(timestamps) > 0
+        valid_tokens = [str(tok).strip() for tok in tokens if str(tok).strip()]
+        num_valid = len(valid_tokens)
+
+        tok_idx = 0
         for ti, tok in enumerate(tokens):
             tok_str = str(tok).strip()
             if not tok_str:
                 continue
-            ts_start = offset_sec + (float(timestamps[ti]) if ti < len(timestamps) else 0.0)
-            if ti + 1 < len(timestamps):
-                ts_end = offset_sec + float(timestamps[ti + 1])
-                ts_end = min(ts_end, ts_start + 0.6)
+            if valid_ts:
+                ts_start = offset_sec + float(timestamps[ti])
+                if ti + 1 < len(timestamps):
+                    ts_end = offset_sec + float(timestamps[ti + 1])
+                    ts_end = min(ts_end, ts_start + 0.6)
+                else:
+                    ts_end = min(offset_sec + chunk_dur, ts_start + 0.25)
             else:
-                ts_end = min(offset_sec + chunk_dur, ts_start + 0.25)
+                # 安全兜底：若特定 ONNX 模型未导出原生逐字时间戳，按音频分片均匀线性插值，严防全部词堆积在 0 秒导致预览定位错乱
+                step = chunk_dur / max(1, num_valid)
+                ts_start = offset_sec + tok_idx * step
+                ts_end = min(offset_sec + chunk_dur, ts_start + max(0.12, step * 0.9))
+                tok_idx += 1
+
             if ts_end <= ts_start:
                 ts_end = ts_start + 0.12
             words.append(
