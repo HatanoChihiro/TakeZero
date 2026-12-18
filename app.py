@@ -54,6 +54,28 @@ STATIC_DIR = _PROJECT_ROOT / "static"
 app = FastAPI(title="TakeZero · 一遍过")
 
 
+@app.on_event("startup")
+async def _install_windows_asyncio_noise_filter() -> None:
+    """Silence harmless WinError 10054 noise when browsers abort HTTP Range video seeks."""
+    if os.name != "nt":
+        return
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    prev_handler = loop.get_exception_handler()
+
+    def _handler(cur_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, ConnectionResetError) and getattr(exc, "winerror", None) == 10054:
+            return
+        if prev_handler is not None:
+            prev_handler(cur_loop, context)
+        else:
+            cur_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_handler)
+
+
 class SaveEnvReq(BaseModel):
     api_key: str = ""
     base_url: str = ""
