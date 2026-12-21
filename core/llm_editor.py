@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -21,19 +22,19 @@ from core.runtime_env import ENV_FILE, build_cache_env, load_project_env
 load_project_env()
 
 PROVIDER_PRESETS: dict[str, tuple[str, str]] = {
-    "DeepSeek (国内直连推荐)": ("https://api.deepseek.com/v1", "deepseek-chat"),
-    "硅基流动 SiliconFlow (国内直连)": ("https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-7B-Instruct"),
-    "阿里云百炼 DashScope (国内直连)": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+    "DeepSeek (国内直连推荐)": ("https://api.deepseek.com/v1", "deepseek-flash"),
+    "硅基流动 SiliconFlow (国内直连)": ("https://api.siliconflow.cn/v1", "Qwen/Qwen3.6-27B"),
+    "阿里云百炼 DashScope (国内直连)": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.7-plus"),
     "本地 Ollama (免费离线)": ("http://127.0.0.1:11434/v1", "qwen2.5:7b"),
-    "Gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-2.5-flash"),
+    "Gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite"),
     "OpenAI": ("https://api.openai.com/v1", "gpt-4o-mini"),
     "自定义 OpenAI 兼容": ("", ""),
 }
 
 CLI_PRESETS: dict[str, str] = {
     "agy": "agy --disable-slash-commands -p {prompt}",
-    "Codex CLI": "codex exec -",
-    "Claude Code CLI": "claude -p",
+    "Codex CLI": "codex exec --skip-git-repo-check --sandbox read-only -",
+    "Claude Code CLI": "claude -p --no-session-persistence",
     "自定义 CLI 命令": "",
 }
 
@@ -79,7 +80,7 @@ def get_llm_config(
     resolved_url = (
         base_url or os.getenv("LLM_BASE_URL") or "https://api.deepseek.com/v1"
     ).strip()
-    resolved_model = (model or os.getenv("LLM_MODEL") or "deepseek-chat").strip()
+    resolved_model = (model or os.getenv("LLM_MODEL") or "deepseek-flash").strip()
 
     if not resolved_key:
         raise ValueError(
@@ -323,6 +324,22 @@ def save_env_config(api_key: str, base_url: str, model: str, env_path: Optional[
     return target
 
 
+def _split_cli_command(cmd_str: str) -> list[str]:
+    """Split a CLI command string safely across Windows and POSIX platforms."""
+    tokens = shlex.split(cmd_str, posix=(os.name != "nt"))
+    if os.name == "nt":
+        # posix=False preserves enclosing quotes around tokens (e.g. "C:\\Program Files\\tool.exe");
+        # strip only outer matching quotes while keeping inner key="value" syntax intact.
+        cleaned: list[str] = []
+        for tok in tokens:
+            if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'"):
+                cleaned.append(tok[1:-1])
+            else:
+                cleaned.append(tok)
+        return cleaned
+    return tokens
+
+
 def _call_local_cli(
     cli_command: str,
     system_prompt: str,
@@ -336,7 +353,9 @@ def _call_local_cli(
         raise ValueError("已选择「本地 CLI」模式，请填写要执行的 CLI 命令（例如 agy --disable-slash-commands -p {prompt}）。")
 
     full_prompt = f"{system_prompt}\n\n{user_prompt}"
-    raw_tokens = shlex.split(cmd_str, posix=(os.name != "nt"))
+    raw_tokens = _split_cli_command(cmd_str)
+    if not raw_tokens:
+        raise ValueError("本地 CLI 命令不能为空。")
     if "{prompt}" in cmd_str:
         args = [tok.replace("{prompt}", full_prompt) for tok in raw_tokens]
         stdin_text = None
@@ -357,15 +376,34 @@ def _call_local_cli(
         env=sub_env,
         stdin=subprocess.PIPE if stdin_text is not None else None,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
         shell=False,
     )
+
+    stderr_lines: list[str] = []
+
+    def _drain_stderr() -> None:
+        if proc.stderr is None:
+            return
+        for err_line in proc.stderr:
+            stderr_lines.append(err_line)
+
+    stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    stderr_thread.start()
+
     if stdin_text is not None and proc.stdin is not None:
-        proc.stdin.write(stdin_text)
-        proc.stdin.close()
+        try:
+            proc.stdin.write(stdin_text)
+        except BrokenPipeError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
 
     lines: list[str] = []
     start_ts = time.monotonic()
@@ -376,14 +414,19 @@ def _call_local_cli(
             stream_cb("".join(lines))
         if (time.monotonic() - start_ts) > timeout:
             proc.kill()
+            stderr_thread.join(timeout=1.0)
             raise RuntimeError(f"本地 CLI 执行超过 {int(timeout)} 秒已自动中止。")
 
     ret = proc.wait()
+    stderr_thread.join(timeout=2.0)
     output = "".join(lines).strip()
+    stderr_output = "".join(stderr_lines).strip()
     if ret != 0:
-        raise RuntimeError(f"本地 CLI 调用失败 (exit {ret}):\n{output[-800:]}")
+        err_detail = "\n".join(part for part in (stderr_output, output) if part)
+        raise RuntimeError(f"本地 CLI 调用失败 (exit {ret}):\n{err_detail[-800:]}")
     if not output:
-        raise ValueError("本地 CLI 返回了空输出。")
+        hint = f"\nstderr:\n{stderr_output[-800:]}" if stderr_output else ""
+        raise ValueError(f"本地 CLI 返回了空输出。{hint}")
     return output
 
 
@@ -728,7 +771,7 @@ def test_ai_connectivity(
         if not cmd_str:
             return {"ok": False, "latency_ms": 0, "message": "请先选择或填写本地 CLI 命令。"}
         try:
-            tokens = shlex.split(cmd_str, posix=(os.name != "nt"))
+            tokens = _split_cli_command(cmd_str)
         except ValueError as exc:
             return {"ok": False, "latency_ms": 0, "message": f"CLI 命令语法有误：{exc}"}
         if not tokens:

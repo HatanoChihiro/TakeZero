@@ -6,9 +6,12 @@ import json
 import mimetypes
 import os
 import queue
+import subprocess
+import sys
 import threading
 import time
 import webbrowser
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -34,6 +37,7 @@ from pydantic import BaseModel
 import uvicorn
 
 from core.diagnostics import collect_diagnostics
+from core.gptsovits_trainer import run_one_click_finetune
 from core.llm_editor import (
     CLI_PRESETS,
     PROVIDER_PRESETS,
@@ -41,9 +45,26 @@ from core.llm_editor import (
     save_env_config,
     test_ai_connectivity,
 )
-from core.service_manager import list_services, start_service, stop_service
+from core.service_manager import (
+    cleanup_all_services,
+    get_gptsovits_dir,
+    get_gptsovits_webui_status,
+    list_services,
+    start_gptsovits_webui,
+    start_service,
+    stop_gptsovits_webui,
+    stop_service,
+)
 from core.transcriber import check_ffmpeg, transcribe_video
-from core.tts_client import TTS_BACKENDS, extract_ref_audio, save_manual_dub, synthesize_segment
+from core.tts_client import (
+    TTS_BACKENDS,
+    delete_gptsovits_weight,
+    extract_ref_audio,
+    list_gptsovits_weights,
+    save_manual_dub,
+    set_gptsovits_weights,
+    synthesize_segment,
+)
 from core.userdata import load_userdata, save_userdata
 from core.video_cutter import cut_and_export, detect_nvenc
 
@@ -51,10 +72,6 @@ OUTPUT_DIR = _PROJECT_ROOT / "outputs"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 STATIC_DIR = _PROJECT_ROOT / "static"
 
-app = FastAPI(title="TakeZero · 一遍过")
-
-
-@app.on_event("startup")
 async def _install_windows_asyncio_noise_filter() -> None:
     """Silence harmless WinError 10054 noise when browsers abort HTTP Range video seeks."""
     if os.name != "nt":
@@ -74,6 +91,18 @@ async def _install_windows_asyncio_noise_filter() -> None:
             cur_loop.default_exception_handler(context)
 
     loop.set_exception_handler(_handler)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    await _install_windows_asyncio_noise_filter()
+    try:
+        yield
+    finally:
+        cleanup_all_services()
+
+
+app = FastAPI(title="TakeZero · 一遍过", lifespan=_lifespan)
 
 
 class SaveEnvReq(BaseModel):
@@ -112,6 +141,11 @@ class AnalyzeReq(BaseModel):
     cli_command: str = ""
 
 
+class PickPathReq(BaseModel):
+    mode: str = "video"
+    initial_path: str = ""
+
+
 class ExportReq(BaseModel):
     video_path: str
     output_dir: str = ""
@@ -128,6 +162,8 @@ class ExportReq(BaseModel):
     export_srt: bool = True
     export_edl: bool = False
     low_resource: bool = False
+    mute_deleted_only: bool = False
+    export_speed: float = 1.0
     dub_map: dict[str, str] = {}
 
 
@@ -153,6 +189,25 @@ class DubAllReq(BaseModel):
     base_url: str = "http://127.0.0.1:8000"
     ref_audio_path: str = ""
     ref_text: str = ""
+
+
+class SetGptWeightsReq(BaseModel):
+    base_url: str = "http://127.0.0.1:9880"
+    gpt_path: str = ""
+    sovits_path: str = ""
+
+
+class DeleteGptWeightReq(BaseModel):
+    weight_path: str
+
+
+class TrainGptReq(BaseModel):
+    media_path: str = ""
+    exp_name: str = "MyVoice"
+    asr_model: str = "paraformer-zh"
+    language: str = "zh"
+    hotwords: str = ""
+    base_url: str = "http://127.0.0.1:9880"
 
 
 def _sse(event: str, payload: dict[str, Any]) -> str:
@@ -229,7 +284,7 @@ def health() -> dict[str, Any]:
             "LLM_BASE_URL",
             "https://api.deepseek.com/v1",
         ),
-        "env_model": os.getenv("LLM_MODEL", "deepseek-chat"),
+        "env_model": os.getenv("LLM_MODEL", "deepseek-flash"),
         "has_env_key": bool(os.getenv("LLM_API_KEY", "").strip()),
         "provider_presets": PROVIDER_PRESETS,
         "cli_presets": CLI_PRESETS,
@@ -489,6 +544,170 @@ def api_analyze(req: AnalyzeReq):
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+def _resolve_initial_dir(raw_path: str) -> str:
+    cleaned = (raw_path or "").strip().strip('"').strip("'")
+    if not cleaned:
+        return ""
+    p = Path(cleaned)
+    if p.is_dir():
+        return str(p)
+    if p.is_file() or p.parent.is_dir():
+        return str(p.parent)
+    return ""
+
+
+def _pick_local_path(mode: str, initial_path: str = "") -> str:
+    """Open a native OS file/folder picker and return the selected path (empty string if cancelled)."""
+    norm_mode = mode if mode in ("dir", "media") else "video"
+    init_dir = _resolve_initial_dir(initial_path)
+
+    # macOS: prefer native Finder dialog via osascript (avoids missing Tk in Homebrew Python)
+    if sys.platform == "darwin":
+        escaped_dir = init_dir.replace("\\", "\\\\").replace('"', '\\"')
+        loc_clause = (
+            f' default location (POSIX file "{escaped_dir}")'
+            if init_dir and os.path.isdir(init_dir)
+            else ""
+        )
+        if norm_mode == "dir":
+            osa = f'POSIX path of (choose folder with prompt "选择导出目录"{loc_clause})'
+        elif norm_mode == "media":
+            osa = (
+                'POSIX path of (choose file with prompt "选择训练音频或视频" '
+                'of type {"public.audio", "public.movie", "wav", "mp3", "m4a", "flac", "ogg", "mp4", "mov", "mkv", "avi", "webm"}'
+                f"{loc_clause})"
+            )
+        else:
+            osa = (
+                'POSIX path of (choose file with prompt "选择本地视频" '
+                'of type {"public.movie", "mp4", "mov", "mkv", "avi", "flv", "webm", "m4v", "ts", "wmv"}'
+                f"{loc_clause})"
+            )
+        try:
+            proc = subprocess.run(
+                ["osascript", "-e", osa],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+            )
+            if proc.returncode == 0:
+                picked = (proc.stdout or "").strip()
+                return picked.rstrip("/") if picked and picked != "/" else picked
+            stderr_txt = proc.stderr or ""
+            if "-128" in stderr_txt or "User canceled" in stderr_txt:
+                return ""
+        except subprocess.TimeoutExpired:
+            return ""
+        except Exception:
+            pass
+
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    tk_code = (
+        "import os, sys, tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "mode = sys.argv[1]\n"
+        "init_dir = sys.argv[2] if len(sys.argv) > 2 else ''\n"
+        "root = tk.Tk()\n"
+        "root.withdraw()\n"
+        "try:\n"
+        "    root.attributes('-topmost', True)\n"
+        "except Exception:\n"
+        "    pass\n"
+        "root.update()\n"
+        "kw = {'initialdir': init_dir} if init_dir and os.path.isdir(init_dir) else {}\n"
+        "if mode == 'dir':\n"
+        "    picked = filedialog.askdirectory(title='选择导出目录', **kw)\n"
+        "elif mode == 'media':\n"
+        "    picked = filedialog.askopenfilename(\n"
+        "        title='选择训练音频或视频',\n"
+        "        filetypes=[('音视频文件', '*.wav *.mp3 *.m4a *.flac *.ogg *.mp4 *.mov *.mkv *.avi *.webm'), ('所有文件', '*.*')],\n"
+        "        **kw,\n"
+        "    )\n"
+        "else:\n"
+        "    picked = filedialog.askopenfilename(\n"
+        "        title='选择本地视频',\n"
+        "        filetypes=[('视频文件', '*.mp4 *.mov *.mkv *.avi *.flv *.webm *.m4v *.ts *.wmv'), ('所有文件', '*.*')],\n"
+        "        **kw,\n"
+        "    )\n"
+        "root.destroy()\n"
+        "if picked:\n"
+        "    print(os.path.normpath(picked), flush=True)\n"
+    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", tk_code, norm_mode, init_dir],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=300,
+        )
+        if proc.returncode == 0:
+            return (proc.stdout or "").strip()
+    except subprocess.TimeoutExpired:
+        return ""
+    except Exception:
+        pass
+
+    # Fallback when portable Python lacks Tcl/Tk on Windows
+    if os.name == "nt":
+        escaped_dir = init_dir.replace("'", "''")
+        if norm_mode == "dir":
+            ps_script = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "$d.Description = '选择导出目录'; "
+                + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.SelectedPath = '{escaped_dir}' }}; " if escaped_dir else "")
+                + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
+            )
+        elif norm_mode == "media":
+            ps_script = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                "$d.Title = '选择训练音频或视频'; "
+                "$d.Filter = '音视频文件|*.wav;*.mp3;*.m4a;*.flac;*.ogg;*.mp4;*.mov;*.mkv;*.avi;*.webm|所有文件|*.*'; "
+                + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.InitialDirectory = '{escaped_dir}' }}; " if escaped_dir else "")
+                + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+            )
+        else:
+            ps_script = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                "$d.Title = '选择本地视频'; "
+                "$d.Filter = '视频文件|*.mp4;*.mov;*.mkv;*.avi;*.flv;*.webm;*.m4v;*.ts;*.wmv|所有文件|*.*'; "
+                + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.InitialDirectory = '{escaped_dir}' }}; " if escaped_dir else "")
+                + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+            )
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        if proc.returncode == 0:
+            return (proc.stdout or "").strip()
+
+    raise RuntimeError("当前运行环境无法打开系统文件选择对话框，请直接粘贴本地路径。")
+
+
+@app.post("/api/pick-path")
+def api_pick_path(req: PickPathReq) -> dict[str, Any]:
+    try:
+        picked = _pick_local_path(req.mode, req.initial_path)
+        return {"ok": True, "path": picked, "cancelled": not bool(picked)}
+    except Exception as exc:
+        record_error(f"/api/pick-path failed: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @app.post("/api/export")
 def api_export(req: ExportReq):
     """Run fast-seek NVENC cut + 0.5s copy concat + SRT + EDL export with SSE progress."""
@@ -524,6 +743,8 @@ def api_export(req: ExportReq):
                 export_srt=bool(req.export_srt),
                 export_edl=bool(req.export_edl),
                 low_resource=bool(req.low_resource),
+                mute_deleted_only=bool(req.mute_deleted_only),
+                export_speed=float(req.export_speed),
                 dub_map={int(k): str(v) for k, v in (req.dub_map or {}).items()},
                 progress_cb=cut_cb,
             )
@@ -571,6 +792,101 @@ def api_extract_ref(req: ExtractRefReq) -> dict[str, Any]:
         record_error(f"/api/tts/extract-ref failed: {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
     return {"ref_audio_path": str(ref_out), "audio_url": f"/api/tts/audio?path={ref_out}"}
+
+
+@app.get("/api/tts/gptsovits/weights")
+def api_gptsovits_weights() -> dict[str, Any]:
+    gdir = get_gptsovits_dir()
+    webui = get_gptsovits_webui_status()
+    weights = list_gptsovits_weights(gdir)
+    return {
+        "installed": bool(webui.get("installed")),
+        "webui": webui,
+        "gpt_weights": weights["gpt_weights"],
+        "sovits_weights": weights["sovits_weights"],
+    }
+
+
+@app.post("/api/tts/gptsovits/set-weights")
+def api_gptsovits_set_weights(req: SetGptWeightsReq) -> dict[str, Any]:
+    try:
+        return set_gptsovits_weights(
+            base_url=req.base_url,
+            gpt_path=req.gpt_path,
+            sovits_path=req.sovits_path,
+        )
+    except Exception as exc:
+        record_error(f"/api/tts/gptsovits/set-weights failed: {exc}")
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/tts/gptsovits/delete-weight")
+def api_gptsovits_delete_weight(req: DeleteGptWeightReq) -> dict[str, Any]:
+    try:
+        return delete_gptsovits_weight(get_gptsovits_dir(), req.weight_path)
+    except Exception as exc:
+        record_error(f"/api/tts/gptsovits/delete-weight failed: {exc}")
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/tts/gptsovits/webui/start")
+def api_gptsovits_webui_start() -> dict[str, Any]:
+    try:
+        return start_gptsovits_webui()
+    except Exception as exc:
+        record_error(f"/api/tts/gptsovits/webui/start failed: {exc}")
+        return {"ok": False, "message": str(exc)}
+
+
+@app.post("/api/tts/gptsovits/webui/stop")
+def api_gptsovits_webui_stop() -> dict[str, Any]:
+    try:
+        return stop_gptsovits_webui()
+    except Exception as exc:
+        record_error(f"/api/tts/gptsovits/webui/stop failed: {exc}")
+        return {"ok": False, "message": str(exc)}
+
+
+@app.post("/api/tts/gptsovits/train")
+def api_gptsovits_train(req: TrainGptReq):
+    """One-click GPT-SoVITS v2 fine-tuning using the currently selected ASR engine."""
+    q: queue.Queue[str | None] = queue.Queue()
+
+    def worker() -> None:
+        try:
+            def prog_cb(ratio: float, desc: str) -> None:
+                q.put(_sse("progress", {"ratio": round(ratio, 3), "desc": desc}))
+
+            def log_cb(line: str) -> None:
+                q.put(_sse("log", {"line": line}))
+
+            result = run_one_click_finetune(
+                media_path=req.media_path,
+                exp_name=req.exp_name,
+                asr_model=req.asr_model,
+                language=req.language,
+                hotwords=req.hotwords,
+                base_url=req.base_url,
+                progress_cb=prog_cb,
+                log_cb=log_cb,
+            )
+            q.put(_sse("done", result))
+        except Exception as exc:
+            record_error(f"/api/tts/gptsovits/train failed: {exc}")
+            q.put(_sse("error", {"message": str(exc)}))
+        finally:
+            q.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def gen() -> Iterator[str]:
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            yield item
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
 
 
 @app.post("/api/tts/dub-one")

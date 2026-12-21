@@ -189,9 +189,67 @@
       border-radius: 8px;
       border: 1px solid var(--border);
       display: block;
+      cursor: pointer;
     }
+    .player-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 5px 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .player-ctrl-btn {
+      padding: 4px 6px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .player-ctrl-btn:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--accent);
+      border-color: transparent;
+    }
+    .player-seek {
+      flex: 1;
+      min-width: 0;
+      height: 4px;
+      margin: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .player-time {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .player-mode-pill {
+      display: none;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--purple-soft);
+      color: var(--purple);
+      border: none;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .player-mode-pill.show { display: inline-flex; align-items: center; gap: 3px; }
     .preview-bar {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       margin-top: 8px;
@@ -222,8 +280,117 @@
       font-weight: 600;
       user-select: none;
       color: var(--text);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
+    details summary::-webkit-details-marker { display: none; }
     details[open] summary { margin-bottom: 10px; }
+    .summary-left {
+      display: inline-flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .summary-left::before {
+      content: "▸";
+      display: inline-block;
+      margin-right: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      transition: transform 0.15s;
+    }
+    details[open] .summary-left::before { transform: rotate(90deg); }
+    .summary-pill {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .summary-pill.on {
+      color: var(--green);
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+    .summary-pill.accent {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .pane-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+      flex-shrink: 0;
+    }
+    .pane-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 4px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .pane-tab:hover:not(.active) {
+      color: var(--text);
+      border-color: transparent;
+    }
+    .pane-tab.active {
+      background: var(--surface);
+      color: var(--accent);
+      border-color: var(--border);
+      box-shadow: var(--shadow);
+    }
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tab-panel.active { display: flex; }
+    .tab-badge {
+      font-size: 10px;
+      line-height: 1.2;
+      padding: 1px 5px;
+      border-radius: 99px;
+      background: var(--purple-soft);
+      color: var(--purple);
+      font-weight: 600;
+    }
+    .tab-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
 
     .progress-wrap {
       background: var(--surface-2);
@@ -231,12 +398,18 @@
       border-radius: 10px;
       padding: 10px 12px;
     }
+    .progress-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
     .progress-track {
       height: 5px;
       background: var(--border);
       border-radius: 99px;
       overflow: hidden;
-      margin: 7px 0;
+      margin: 7px 0 0;
     }
     .progress-fill {
       height: 100%;
@@ -245,6 +418,11 @@
       transition: width 0.2s ease;
     }
     .status-text { font-size: 12px; color: var(--text); font-weight: 500; }
+    .llm-log-wrap {
+      display: none;
+      margin-top: 6px;
+    }
+    .llm-log-wrap.show { display: block; }
     .llm-log {
       font-family: ui-monospace, Consolas, monospace;
       font-size: 11px;
@@ -620,253 +798,402 @@
         <div class="field">
           <label data-i18n="videoPathLabel">视频路径</label>
           <div class="row">
-            <input type="text" id="videoPath" data-i18n-placeholder="videoPathPlaceholder" placeholder="粘贴本地视频路径" style="flex:3" />
+            <input type="text" id="videoPath" data-i18n-placeholder="videoPathPlaceholder" placeholder="选择或粘贴本地视频路径" style="flex:3" />
+            <button class="sm" id="pickVideoBtn" data-i18n="browseBtn" style="flex:0 0 auto">选择</button>
             <button class="sm" id="loadVideoBtn" data-i18n="loadVideoBtn" style="flex:0 0 auto">加载</button>
           </div>
         </div>
-        <video id="videoPlayer" controls preload="metadata"></video>
+        <video id="videoPlayer" preload="metadata"></video>
+        <div class="player-controls">
+          <button type="button" class="player-ctrl-btn" id="playPauseBtn" title="播放/暂停">
+            <svg id="playPauseIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <polygon points="6,4 20,12 6,20"></polygon>
+            </svg>
+          </button>
+          <button type="button" class="player-mode-pill" id="playerModeBadge" title="点击切回原片预览">
+            <span data-i18n="dubModeBadge">补录</span> ×
+          </button>
+          <input type="range" class="player-seek" id="playerSeek" min="0" max="1000" step="1" value="0" />
+          <span class="player-time" id="playerTime">00:00 / 00:00</span>
+          <button type="button" class="player-ctrl-btn" id="muteBtn" title="静音">
+            <svg id="muteIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </button>
+          <button type="button" class="player-ctrl-btn" id="fullscreenBtn" title="全屏">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <polyline points="9 21 3 21 3 15"></polyline>
+              <line x1="21" y1="3" x2="14" y2="10"></line>
+              <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+          </button>
+        </div>
         <div class="preview-bar">
           <label class="checkbox-inline"><input type="checkbox" id="skipDeletedToggle" checked /><span data-i18n="skipDeleted">跳过已删</span></label>
           <label class="checkbox-inline" id="playDubLabel"><input type="checkbox" id="playDubToggle" checked /><span data-i18n="playDub">听 AI 补录</span></label>
-          <span id="playerTime">00:00 / 00:00</span>
+          <label class="checkbox-inline"><input type="checkbox" id="playSelectedOnlyToggle" /><span data-i18n="playSelectedOnly">只听选中</span></label>
         </div>
+        <audio id="dubPreviewAudio" preload="auto" style="display:none;"></audio>
       </div>
 
-      <div class="card">
-        <div class="row field">
-          <div>
-            <label data-i18n="asrModelLabel">识别模型</label>
-            <select id="whisperModel">
-              <option value="funasr-hotword" selected>FunASR (GPU + 热词)</option>
-              <option value="paraformer-zh">Paraformer-zh (ONNX)</option>
-              <option value="large-v3-turbo">Whisper large-v3-turbo</option>
-              <option value="large-v3">Whisper large-v3</option>
-              <option value="medium">Whisper medium</option>
-              <option value="small">Whisper small</option>
-            </select>
-          </div>
-          <div style="flex:0 0 96px">
-            <label data-i18n="languageLabel">语言</label>
-            <select id="language">
-              <option value="zh" data-i18n="langZh" selected>中文</option>
-              <option value="en" data-i18n="langEn">英文</option>
-              <option value="auto" data-i18n="langAuto">自动</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <label data-i18n="intensityLabel">剪辑力度</label>
-          <select id="intensity">
-            <option value="loose" data-i18n="intensityLoose">宽松</option>
-            <option value="standard" data-i18n="intensityStandard" selected>标准</option>
-            <option value="tight" data-i18n="intensityTight">紧凑</option>
-          </select>
-        </div>
-        <div class="field">
-          <label data-i18n="hotwordsLabel">热词与预设</label>
-          <div class="row" style="margin-bottom:6px">
-            <select id="hotwordPreset" style="flex:1">
-              <option value="" data-i18n="hotwordPresetDefault">选择预设...</option>
-            </select>
-            <button class="sm" id="saveHotwordPresetBtn" data-i18n="savePresetBtn" style="flex:0 0 auto" title="保存当前热词为预设">存预设</button>
-            <button class="sm" id="delHotwordPresetBtn" data-i18n="delPresetBtn" style="flex:0 0 auto" title="删除当前选中预设">删</button>
-          </div>
-          <input type="text" id="hotwords" data-i18n-placeholder="hotwordsPlaceholder" placeholder="逗号分隔" />
-        </div>
-        <div class="field">
-          <label data-i18n="outputDirLabel">导出目录</label>
-          <input type="text" id="outputDir" data-i18n-placeholder="outputDirPlaceholder" placeholder="留空输出到原视频同目录" />
-        </div>
-        <div class="row">
-          <button class="primary" id="analyzeBtn" data-i18n="analyzeBtn">开始听写与分析</button>
-          <button class="success" id="exportBtn" data-i18n="exportBtn" disabled>导出成片</button>
-        </div>
-        <div class="inline-hint warn" id="analyzeInlineHint" style="display:none;"></div>
+      <div class="pane-tabs" role="tablist">
+        <button type="button" class="pane-tab active" data-tab="analyze" role="tab" aria-selected="true">
+          <span data-i18n="tabAnalyze">1. 听写分析</span>
+        </button>
+        <button type="button" class="pane-tab" data-tab="dub" role="tab" aria-selected="false">
+          <span data-i18n="tabDub">2. AI 补录</span>
+          <span class="tab-badge" id="dubTabBadge" style="display:none;">0</span>
+        </button>
+        <button type="button" class="pane-tab" data-tab="export" role="tab" aria-selected="false">
+          <span data-i18n="tabExport">3. 导出成片</span>
+          <span class="tab-dot" id="exportTabDot" style="display:none;"></span>
+        </button>
       </div>
 
-      <div class="progress-wrap">
-        <div class="status-text" id="statusText" data-i18n="statusReady">就绪</div>
-        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-        <textarea class="llm-log" id="llmLog" readonly data-i18n-placeholder="llmLogPlaceholder" placeholder="AI 实时响应日志..."></textarea>
-      </div>
-
-      <details>
-        <summary data-i18n="scriptSection">参考文案（可选）</summary>
-        <div class="field">
-          <div class="row" style="margin-bottom:6px">
-            <input type="file" id="scriptFileInput" accept=".txt,.md,.srt" style="display:none" />
-            <button class="sm" id="importScriptBtn" data-i18n="importScriptBtn">导入文件</button>
-            <button class="sm" id="clearScriptBtn" data-i18n="clearScriptBtn">清空</button>
-          </div>
-          <textarea id="scriptText" rows="5" data-i18n-placeholder="scriptPlaceholder" placeholder="粘贴口播底稿或导入 .txt / .md，用于提升重录判断、专有名词校对与断句精度" style="width:100%;resize:vertical;line-height:1.5;font-size:12px;"></textarea>
-        </div>
-      </details>
-
-      <details id="aiDetailsBox">
-        <summary data-i18n="aiSection">AI 接口 / 本地 CLI</summary>
-        <div class="field">
-          <label data-i18n="callModeLabel">调用方式</label>
-          <select id="callMode">
-            <option value="api" data-i18n="callModeApi" selected>API 接口</option>
-            <option value="cli" data-i18n="callModeCli">本地 CLI</option>
-            <option value="rules" data-i18n="callModeRules">本地规则（免 AI / 0 配置）</option>
-          </select>
-        </div>
-        <div id="apiConfigBox">
-          <div class="field">
-            <label data-i18n="providerPresetLabel">渠道预设</label>
-            <select id="providerPreset"></select>
-          </div>
-          <div class="field">
-            <label data-i18n="apiKeyLabel">API Key</label>
-            <input type="password" id="apiKey" data-i18n-placeholder="apiKeyPlaceholder" placeholder="留空读 .env" />
-          </div>
-          <div class="field">
-            <label data-i18n="baseUrlLabel">Base URL</label>
-            <input type="text" id="baseUrl" />
-          </div>
-          <div class="field">
-            <label data-i18n="llmModelLabel">模型</label>
-            <input type="text" id="llmModel" />
-          </div>
-          <div class="row" style="gap:8px;">
-            <button class="sm" id="saveEnvBtn" data-i18n="saveEnvBtn">保存到 .env</button>
-            <button class="sm" id="testAiApiBtn" data-i18n="testConnBtn">测试连通性</button>
-          </div>
-          <div class="inline-hint" id="apiTestResult" style="display:none;"></div>
-        </div>
-        <div id="cliConfigBox" style="display:none">
-          <div class="field">
-            <label data-i18n="cliPresetLabel">CLI 预设</label>
-            <select id="cliPreset"></select>
+      <!-- Tab 1: Analyze -->
+      <div class="tab-panel active" id="tabPanelAnalyze" role="tabpanel">
+        <div class="card">
+          <div class="section-head">
+            <span class="section-title" data-i18n="analyzeParamsTitle">识别与粗剪参数</span>
           </div>
           <div class="row field">
             <div>
-              <label data-i18n="cliModelLabel">指定模型</label>
-              <input type="text" id="cliModel" data-i18n-placeholder="cliModelPlaceholder" placeholder="留空用默认" />
+              <label data-i18n="asrModelLabel">识别模型</label>
+              <select id="whisperModel">
+                <option value="funasr-hotword" selected>FunASR (GPU + 热词)</option>
+                <option value="paraformer-zh">Paraformer-zh (ONNX)</option>
+                <option value="large-v3-turbo">Whisper large-v3-turbo</option>
+                <option value="large-v3">Whisper large-v3</option>
+                <option value="medium">Whisper medium</option>
+                <option value="small">Whisper small</option>
+              </select>
             </div>
-            <div style="flex:0 0 108px">
-              <label data-i18n="cliEffortLabel">思考强度</label>
-              <select id="cliEffort">
-                <option value="" data-i18n="effortNone" selected>不指定</option>
-                <option value="none" data-i18n="effortOff">关闭 (none)</option>
-                <option value="low" data-i18n="effortLow">低 (low)</option>
-                <option value="medium" data-i18n="effortMedium">中 (medium)</option>
-                <option value="high" data-i18n="effortHigh">高 (high)</option>
+            <div style="flex:0 0 96px">
+              <label data-i18n="languageLabel">语言</label>
+              <select id="language">
+                <option value="zh" data-i18n="langZh" selected>中文</option>
+                <option value="en" data-i18n="langEn">英文</option>
+                <option value="auto" data-i18n="langAuto">自动</option>
               </select>
             </div>
           </div>
           <div class="field">
-            <label data-i18n="cliCommandLabel">CLI 命令</label>
-            <input type="text" id="cliCommand" />
+            <label data-i18n="intensityLabel">剪辑力度</label>
+            <select id="intensity">
+              <option value="loose" data-i18n="intensityLoose">宽松</option>
+              <option value="standard" data-i18n="intensityStandard" selected>标准</option>
+              <option value="tight" data-i18n="intensityTight">紧凑</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="hotwordsLabel">热词与预设</label>
+            <div class="row" style="margin-bottom:6px">
+              <select id="hotwordPreset" style="flex:1">
+                <option value="" data-i18n="hotwordPresetDefault">选择预设...</option>
+              </select>
+              <button class="sm" id="saveHotwordPresetBtn" data-i18n="savePresetBtn" style="flex:0 0 auto" title="保存当前热词为预设">存预设</button>
+              <button class="sm" id="delHotwordPresetBtn" data-i18n="delPresetBtn" style="flex:0 0 auto" title="删除当前选中预设">删</button>
+            </div>
+            <input type="text" id="hotwords" data-i18n-placeholder="hotwordsPlaceholder" placeholder="逗号分隔" />
+          </div>
+        </div>
+
+        <details id="scriptDetailsBox">
+          <summary>
+            <span class="summary-left" data-i18n="scriptSection">参考文案（可选）</span>
+            <span class="summary-pill accent" id="scriptSummaryBadge" style="display:none;"></span>
+          </summary>
+          <div class="field">
+            <div class="row" style="margin-bottom:6px">
+              <input type="file" id="scriptFileInput" accept=".txt,.md,.srt" style="display:none" />
+              <button class="sm" id="importScriptBtn" data-i18n="importScriptBtn">导入文件</button>
+              <button class="sm" id="clearScriptBtn" data-i18n="clearScriptBtn">清空</button>
+            </div>
+            <textarea id="scriptText" rows="5" data-i18n-placeholder="scriptPlaceholder" placeholder="粘贴口播底稿或导入 .txt / .md，用于提升重录判断、专有名词校对与断句精度" style="width:100%;resize:vertical;line-height:1.5;font-size:12px;"></textarea>
+          </div>
+        </details>
+
+        <details id="aiDetailsBox">
+          <summary>
+            <span class="summary-left" data-i18n="aiSection">分析引擎（AI / 本地规则）</span>
+            <span class="summary-pill" id="aiModeSummaryBadge"></span>
+          </summary>
+          <div class="field">
+            <label data-i18n="callModeLabel">调用方式</label>
+            <select id="callMode">
+              <option value="api" data-i18n="callModeApi" selected>API 接口</option>
+              <option value="cli" data-i18n="callModeCli">本地 CLI</option>
+              <option value="rules" data-i18n="callModeRules">本地规则（免 AI / 0 配置）</option>
+            </select>
+          </div>
+          <div id="apiConfigBox">
+            <div class="field">
+              <label data-i18n="providerPresetLabel">渠道预设</label>
+              <select id="providerPreset"></select>
+            </div>
+            <div class="field">
+              <label data-i18n="apiKeyLabel">API Key</label>
+              <input type="password" id="apiKey" data-i18n-placeholder="apiKeyPlaceholder" placeholder="留空读 .env" />
+            </div>
+            <div class="field">
+              <label data-i18n="baseUrlLabel">Base URL</label>
+              <input type="text" id="baseUrl" />
+            </div>
+            <div class="field">
+              <label data-i18n="llmModelLabel">模型</label>
+              <input type="text" id="llmModel" />
+            </div>
+            <div class="row" style="gap:8px;">
+              <button class="sm" id="saveEnvBtn" data-i18n="saveEnvBtn">保存到 .env</button>
+              <button class="sm" id="testAiApiBtn" data-i18n="testConnBtn">测试连通性</button>
+            </div>
+            <div class="inline-hint" id="apiTestResult" style="display:none;"></div>
+          </div>
+          <div id="cliConfigBox" style="display:none">
+            <div class="field">
+              <label data-i18n="cliPresetLabel">CLI 预设</label>
+              <select id="cliPreset"></select>
+            </div>
+            <div class="row field">
+              <div>
+                <label data-i18n="cliModelLabel">指定模型</label>
+                <input type="text" id="cliModel" data-i18n-placeholder="cliModelPlaceholder" placeholder="留空用默认" />
+              </div>
+              <div style="flex:0 0 108px">
+                <label data-i18n="cliEffortLabel">思考强度</label>
+                <select id="cliEffort">
+                  <option value="" data-i18n="effortNone" selected>不指定</option>
+                  <option value="none" data-i18n="effortOff">关闭 (none)</option>
+                  <option value="low" data-i18n="effortLow">低 (low)</option>
+                  <option value="medium" data-i18n="effortMedium">中 (medium)</option>
+                  <option value="high" data-i18n="effortHigh">高 (high)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label data-i18n="cliCommandLabel">CLI 命令</label>
+              <input type="text" id="cliCommand" />
+            </div>
+            <div class="row" style="gap:8px;">
+              <button class="sm" id="testAiCliBtn" data-i18n="testConnBtn">测试连通性</button>
+            </div>
+            <div class="inline-hint" id="cliTestResult" style="display:none;"></div>
+          </div>
+          <div id="rulesConfigBox" style="display:none">
+            <div class="inline-hint" data-i18n="rulesBoxHint" style="margin-top:0;margin-bottom:8px;">无需 API Key、不占额外显存：自动去除独立口癖、明显重录片段，并结合热词做同音/大小写校对。</div>
+            <button class="sm" id="testAiRulesBtn" data-i18n="testConnBtn">测试连通性</button>
+            <div class="inline-hint" id="rulesTestResult" style="display:none;"></div>
+          </div>
+        </details>
+
+        <button class="primary" id="analyzeBtn" data-i18n="analyzeBtn" style="width:100%;">开始听写与分析</button>
+        <div class="inline-hint warn" id="analyzeInlineHint" style="display:none;margin-top:0;"></div>
+      </div>
+
+      <!-- Tab 2: AI Dubbing -->
+      <div class="tab-panel" id="tabPanelDub" role="tabpanel">
+        <div class="card">
+          <div class="section-head">
+            <span class="section-title" data-i18n="ttsSection">AI 补录 / 全片重配</span>
+            <span class="summary-pill" id="dubCountHint"></span>
+          </div>
+          <div class="row field">
+            <div>
+              <label data-i18n="ttsBackendLabel">TTS 引擎</label>
+              <select id="ttsBackend">
+                <option value="indextts" selected>IndexTTS</option>
+                <option value="gpt_sovits">GPT-SoVITS</option>
+                <option value="openai_tts" data-i18n="ttsOpenAi">OpenAI 兼容</option>
+              </select>
+            </div>
+            <div>
+              <label data-i18n="ttsBaseUrlLabel">服务地址</label>
+              <input type="text" id="ttsBaseUrl" value="http://127.0.0.1:8000" />
+            </div>
+          </div>
+          <div class="inline-hint" id="ttsEngineWarn" style="display:none;margin-bottom:8px;"></div>
+          <div class="field">
+            <label data-i18n="ttsRefAudioLabel">参考干声</label>
+            <div class="row">
+              <input type="text" id="ttsRefAudio" data-i18n-placeholder="ttsRefAudioPlaceholder" placeholder="WAV 路径或截取当前句" style="flex:3" />
+              <button class="sm" id="extractRefBtn" data-i18n="extractRefBtn" style="flex:0 0 auto">截取</button>
+            </div>
+          </div>
+          <div class="field">
+            <label data-i18n="ttsRefTextLabel">参考文本</label>
+            <input type="text" id="ttsRefText" data-i18n-placeholder="ttsRefTextPlaceholder" placeholder="GPT-SoVITS 必填" />
+          </div>
+          <div class="row">
+            <button class="sm primary" id="dubAllBtn" data-i18n="dubAllBtn" disabled>全片重配</button>
+            <button class="sm" id="clearDubBtn" data-i18n="clearDubBtn" disabled>清除补录</button>
+          </div>
+          <div class="inline-hint" data-i18n="ttsSingleHint">单句 AI 补录、麦克风录音与上传音频替换位于右侧文稿工具栏</div>
+          <div class="inline-hint" data-i18n="ttsSyncHint">导出时将按配音时长自动变速对齐画面</div>
+          <div class="inline-hint" data-i18n="ttsComplianceHint">声音补录仅限用于本人或已获授权的音视频素材修正</div>
+        </div>
+
+        <div class="card" id="gptSovitsBox" style="display:none;">
+          <div class="section-head">
+            <span class="section-title" data-i18n="gptFinetuneTitle">GPT-SoVITS 专属音色微调</span>
+            <button type="button" class="sm" id="refreshGptWeightsBtn" data-i18n="refreshBtn">刷新</button>
+          </div>
+          <div class="field">
+            <label data-i18n="gptExpNameLabel">音色名称（纯英文/数字）</label>
+            <input type="text" id="gptExpName" value="MyVoice" data-i18n-placeholder="gptExpNamePlaceholder" placeholder="例如 MyVoice" />
+          </div>
+          <div class="field">
+            <label data-i18n="gptTrainMediaLabel">训练音频 / 视频（1~5 分钟干净人声）</label>
+            <div class="row">
+              <input type="text" id="gptTrainMedia" data-i18n-placeholder="gptTrainMediaPlaceholder" placeholder="留空自动使用当前加载的视频" style="flex:3" />
+              <button type="button" class="sm" id="pickGptMediaBtn" data-i18n="browseBtn" style="flex:0 0 auto">选择</button>
+            </div>
+          </div>
+          <div class="field">
+            <button type="button" class="sm primary" id="oneClickTrainGptBtn" data-i18n="oneClickTrainGptBtn" style="width:100%;">一键微调专属音色</button>
+          </div>
+          <div class="field">
+            <label data-i18n="gptWeightLabel">GPT 权重 (.ckpt)</label>
+            <div class="row">
+              <select id="gptWeightSelect" style="flex:1; min-width:0;">
+                <option value="" data-i18n="defaultWeightOpt">使用默认底模</option>
+              </select>
+              <button type="button" class="sm" id="delGptWeightBtn" data-i18n="delPresetBtn" style="flex:0 0 auto" disabled>删</button>
+            </div>
+          </div>
+          <div class="field">
+            <label data-i18n="sovitsWeightLabel">SoVITS 权重 (.pth)</label>
+            <div class="row">
+              <select id="sovitsWeightSelect" style="flex:1; min-width:0;">
+                <option value="" data-i18n="defaultWeightOpt">使用默认底模</option>
+              </select>
+              <button type="button" class="sm" id="delSovitsWeightBtn" data-i18n="delPresetBtn" style="flex:0 0 auto" disabled>删</button>
+            </div>
+          </div>
+          <div class="field">
+            <button type="button" class="sm" id="applyGptWeightsBtn" data-i18n="applyWeightsBtn" style="width:100%;">应用微调权重</button>
           </div>
           <div class="row" style="gap:8px;">
-            <button class="sm" id="testAiCliBtn" data-i18n="testConnBtn">测试连通性</button>
+            <button type="button" class="sm" id="openGptWebuiBtn" data-i18n="openGptWebuiBtn">打开高级微调台</button>
+            <button type="button" class="sm" id="stopGptWebuiBtn" data-i18n="stopGptWebuiBtn" disabled>停止训练台</button>
           </div>
-          <div class="inline-hint" id="cliTestResult" style="display:none;"></div>
+          <div class="inline-hint" id="gptSovitsStatus" data-i18n="gptFinetuneHint">自动使用当前选择的识别模型进行听写标注并完成训练与权重切换</div>
         </div>
-        <div id="rulesConfigBox" style="display:none">
-          <div class="inline-hint" data-i18n="rulesBoxHint" style="margin-top:0;margin-bottom:8px;">无需 API Key、不占额外显存：自动去除独立口癖、明显重录片段，并结合热词做同音/大小写校对。</div>
-          <button class="sm" id="testAiRulesBtn" data-i18n="testConnBtn">测试连通性</button>
-          <div class="inline-hint" id="rulesTestResult" style="display:none;"></div>
-        </div>
-      </details>
+      </div>
 
-      <details id="ttsDetailsBox">
-        <summary data-i18n="ttsSection">AI 补录 / 全片重配</summary>
-        <div class="row field">
-          <div>
-            <label data-i18n="ttsBackendLabel">TTS 引擎</label>
-            <select id="ttsBackend">
-              <option value="indextts" selected>IndexTTS</option>
-              <option value="gpt_sovits">GPT-SoVITS</option>
-              <option value="openai_tts" data-i18n="ttsOpenAi">OpenAI 兼容</option>
-            </select>
+      <!-- Tab 3: Export -->
+      <div class="tab-panel" id="tabPanelExport" role="tabpanel">
+        <div class="card">
+          <div class="section-head">
+            <span class="section-title" data-i18n="exportDeliverablesTitle">输出与附带文件</span>
           </div>
-          <div>
-            <label data-i18n="ttsBaseUrlLabel">服务地址</label>
-            <input type="text" id="ttsBaseUrl" value="http://127.0.0.1:8000" />
+          <div class="field">
+            <label data-i18n="outputDirLabel">导出目录</label>
+            <div class="row">
+              <input type="text" id="outputDir" data-i18n-placeholder="outputDirPlaceholder" placeholder="留空输出到原视频同目录" style="flex:3" />
+              <button class="sm" id="pickOutputDirBtn" data-i18n="browseBtn" style="flex:0 0 auto">选择</button>
+            </div>
+          </div>
+          <div class="field">
+            <label data-i18n="exportSpeedLabel">导出倍速</label>
+            <div class="row" style="gap:8px;">
+              <input type="range" id="exportSpeedRange" min="0.5" max="3.0" step="0.05" value="1.0" style="flex:1;accent-color:var(--accent);padding:0;border:none;background:transparent;" />
+              <input type="number" id="exportSpeed" min="0.5" max="3.0" step="0.05" value="1.0" style="flex:0 0 72px;text-align:center;" />
+              <span style="flex:0 0 auto;font-size:12px;color:var(--muted);">×</span>
+            </div>
+          </div>
+          <div class="row field">
+            <label class="checkbox-inline"><input type="checkbox" id="exportSrt" checked /><span data-i18n="exportSrt">导出 SRT 字幕</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="exportEdl" /><span data-i18n="exportEdl">导出 EDL 工程</span></label>
+          </div>
+          <div class="field">
+            <label class="checkbox-inline" style="font-weight:500;">
+              <input type="checkbox" id="muteDeletedOnly" /><span data-i18n="muteDeletedOnly">只静音删除片段（不改变原片时长）</span>
+            </label>
+          </div>
+          <div class="field">
+            <label class="checkbox-inline" id="keepDemoPausesLabel" style="font-weight:500;">
+              <input type="checkbox" id="keepDemoPauses" /><span data-i18n="keepDemoPauses">保留演示空白（仅剪已删句）</span>
+            </label>
+          </div>
+          <div class="field">
+            <label class="checkbox-inline" style="font-weight:500;">
+              <input type="checkbox" id="lowResourceExport" /><span data-i18n="lowResourceExport">低占用导出（轻薄本 CPU 防卡顿）</span>
+            </label>
           </div>
         </div>
-        <div class="field">
-          <label data-i18n="ttsRefAudioLabel">参考干声</label>
-          <div class="row">
-            <input type="text" id="ttsRefAudio" data-i18n-placeholder="ttsRefAudioPlaceholder" placeholder="WAV 路径或截取当前句" style="flex:3" />
-            <button class="sm" id="extractRefBtn" data-i18n="extractRefBtn" style="flex:0 0 auto">截取</button>
-          </div>
-        </div>
-        <div class="field">
-          <label data-i18n="ttsRefTextLabel">参考文本</label>
-          <input type="text" id="ttsRefText" data-i18n-placeholder="ttsRefTextPlaceholder" placeholder="GPT-SoVITS 必填" />
-        </div>
-        <div class="row">
-          <button class="sm primary" id="dubAllBtn" data-i18n="dubAllBtn" disabled>全片重配</button>
-          <button class="sm" id="clearDubBtn" data-i18n="clearDubBtn" disabled>清除补录</button>
-        </div>
-        <div class="inline-hint" id="ttsEngineWarn" style="display:none;"></div>
-        <div class="inline-hint" data-i18n="ttsSyncHint">导出时将按配音时长自动变速对齐画面</div>
-        <div class="inline-hint" data-i18n="ttsComplianceHint">声音补录仅限用于本人或已获授权的音视频素材修正</div>
-        <audio id="dubPreviewAudio" controls style="width:100%;margin-top:8px;height:32px;display:none;"></audio>
-      </details>
 
-      <details>
-        <summary data-i18n="cutAudioSection">切口与音频参数</summary>
-        <div class="row field">
-          <div>
-            <label data-i18n="minPauseLabel">最小气口 (秒)</label>
-            <input type="number" id="minPause" value="0.25" step="0.05" min="0.05" max="1.0" />
+        <details id="cutTimingDetailsBox">
+          <summary>
+            <span class="summary-left" data-i18n="cutTimingSection">切口与气口参数</span>
+            <span class="summary-pill" id="cutSummaryBadge"></span>
+          </summary>
+          <div class="row field">
+            <div>
+              <label data-i18n="minPauseLabel">最小气口 (秒)</label>
+              <input type="number" id="minPause" value="0.25" step="0.05" min="0.05" max="1.0" />
+            </div>
+            <div>
+              <label data-i18n="maxInnerPauseLabel">长停顿裁剪 (秒)</label>
+              <input type="number" id="maxInnerPause" value="0.35" step="0.05" min="0.15" max="1.2" />
+            </div>
           </div>
-          <div>
-            <label data-i18n="maxInnerPauseLabel">长停顿裁剪 (秒)</label>
-            <input type="number" id="maxInnerPause" value="0.35" step="0.05" min="0.15" max="1.2" />
+          <div class="row field">
+            <div>
+              <label data-i18n="paddingLabel">安全缓冲 (秒)</label>
+              <input type="number" id="padding" value="0.10" step="0.01" min="0" max="0.25" />
+            </div>
+            <div>
+              <label data-i18n="audioFadeLabel">淡入淡出 (ms)</label>
+              <input type="number" id="audioFadeMs" value="5" step="5" min="0" max="40" />
+            </div>
           </div>
-        </div>
-        <div class="row field">
-          <div>
-            <label data-i18n="paddingLabel">安全缓冲 (秒)</label>
-            <input type="number" id="padding" value="0.10" step="0.01" min="0" max="0.25" />
-          </div>
-          <div>
-            <label data-i18n="audioFadeLabel">淡入淡出 (ms)</label>
-            <input type="number" id="audioFadeMs" value="5" step="5" min="0" max="40" />
-          </div>
-        </div>
-        <div class="row field">
-          <label class="checkbox-inline"><input type="checkbox" id="exportSrt" checked /><span data-i18n="exportSrt">导出 SRT 字幕</span></label>
-          <label class="checkbox-inline"><input type="checkbox" id="exportEdl" /><span data-i18n="exportEdl">导出 EDL 工程</span></label>
-        </div>
-        <div class="field">
-          <label class="checkbox-inline" style="font-weight:500;">
-            <input type="checkbox" id="keepDemoPauses" /><span data-i18n="keepDemoPauses">保留演示空白（仅剪已删句）</span>
-          </label>
-        </div>
-        <div class="field">
-          <label class="checkbox-inline" style="font-weight:500;">
-            <input type="checkbox" id="lowResourceExport" /><span data-i18n="lowResourceExport">低占用导出（轻薄本 CPU 防卡顿）</span>
-          </label>
-        </div>
-        <div class="field">
-          <label class="checkbox-inline" style="font-weight:500;">
-            <input type="checkbox" id="enableVoicePost" /><span data-i18n="enableVoicePost">启用人声后期处理</span>
-          </label>
-        </div>
-        <div id="voicePostBox">
+        </details>
+
+        <details id="voicePostDetailsBox">
+          <summary>
+            <span class="summary-left" data-i18n="voicePostSection">人声后期修复</span>
+            <span class="summary-pill" id="voicePostSummaryBadge"></span>
+          </summary>
           <div class="field">
-            <label data-i18n="denoiseLevelLabel">底噪消除</label>
-            <select id="denoiseLevel">
-              <option value="off" data-i18n="denoiseOff">关闭</option>
-              <option value="light" data-i18n="denoiseLight" selected>轻度</option>
-              <option value="medium" data-i18n="denoiseMedium">中度</option>
-            </select>
+            <label class="checkbox-inline" style="font-weight:500;">
+              <input type="checkbox" id="enableVoicePost" /><span data-i18n="enableVoicePost">启用人声后期处理</span>
+            </label>
           </div>
-          <div class="field">
-            <label class="checkbox-inline"><input type="checkbox" id="cleanVoice" checked /><span data-i18n="cleanVoice">去口水音 / 防齿音 / 100Hz 高通</span></label>
+          <div id="voicePostBox">
+            <div class="field">
+              <label data-i18n="denoiseLevelLabel">底噪消除</label>
+              <select id="denoiseLevel">
+                <option value="off" data-i18n="denoiseOff">关闭</option>
+                <option value="light" data-i18n="denoiseLight" selected>轻度</option>
+                <option value="medium" data-i18n="denoiseMedium">中度</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="checkbox-inline"><input type="checkbox" id="cleanVoice" checked /><span data-i18n="cleanVoice">去口水音 / 防齿音 / 100Hz 高通</span></label>
+            </div>
+            <div class="field">
+              <label class="checkbox-inline"><input type="checkbox" id="normalizeAudio" /><span data-i18n="normalizeAudio">响度均衡</span></label>
+            </div>
           </div>
-          <div class="field">
-            <label class="checkbox-inline"><input type="checkbox" id="normalizeAudio" /><span data-i18n="normalizeAudio">响度均衡</span></label>
-          </div>
+        </details>
+
+        <button class="success" id="exportBtn" data-i18n="exportBtn" disabled style="width:100%;">导出成片</button>
+      </div>
+
+      <!-- Shared Progress & Status -->
+      <div class="progress-wrap">
+        <div class="progress-head">
+          <div class="status-text" id="statusText" data-i18n="statusReady">就绪</div>
+          <button type="button" class="sm" id="toggleLlmLogBtn" data-i18n="showLogBtn" style="padding:2px 8px;font-size:11px;">日志</button>
         </div>
-      </details>
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="llm-log-wrap" id="llmLogWrap">
+          <textarea class="llm-log" id="llmLog" readonly data-i18n-placeholder="llmLogPlaceholder" placeholder="AI 实时响应日志..."></textarea>
+        </div>
+      </div>
     </div>
 
     <!-- Right Transcript Editor -->
@@ -889,10 +1216,11 @@
       </div>
 
       <div class="hint-bar">
-        <span><kbd>Click</kbd><span data-i18n="hintClick">定位播放</span></span>
-        <span><kbd>Right</kbd><span data-i18n="hintRightClick">删/留整句</span></span>
-        <span><kbd>Drag</kbd><span data-i18n="hintDrag">精准删词</span></span>
-        <span><kbd>DblClick</kbd><span data-i18n="hintDblClick">改错别字</span></span>
+        <span><kbd data-i18n="kbdClick">单击</kbd><span data-i18n="hintClick">定位播放</span></span>
+        <span><kbd data-i18n="kbdRightClick">右键</kbd><span data-i18n="hintRightClick">删/留整句</span></span>
+        <span><kbd data-i18n="kbdDrag">划选</kbd><span data-i18n="hintDrag">精准删词</span></span>
+        <span><kbd data-i18n="kbdDblClick">双击</kbd><span data-i18n="hintDblClick">改错别字</span></span>
+        <span><kbd data-i18n="kbdSpace">空格</kbd><span data-i18n="hintSpace">播放/暂停</span></span>
       </div>
 
       <div class="sel-toolbar" id="selToolbar">
@@ -946,7 +1274,7 @@
     </div>
   </div>
 
-  <script src="/i18n.js"></script>
+  <script src="/i18n.js?v=20261221j"></script>
   <script>
     const SETTINGS_KEY = "tz-settings-v1";
     const LEGACY_SETTINGS_KEY = "ath-settings-v1";
@@ -960,10 +1288,10 @@
     const PERSIST_IDS = [
       "whisperModel", "language", "intensity", "hotwords", "outputDir",
       "callMode", "providerPreset", "baseUrl", "llmModel", "cliPreset", "cliModel", "cliEffort", "cliCommand",
-      "ttsBackend", "ttsBaseUrl", "ttsRefAudio", "ttsRefText",
-      "minPause", "maxInnerPause", "padding", "audioFadeMs", "exportSrt", "exportEdl", "keepDemoPauses", "lowResourceExport",
+      "ttsBackend", "ttsBaseUrl", "ttsRefAudio", "ttsRefText", "gptExpName", "gptWeightSelect", "sovitsWeightSelect",
+      "minPause", "maxInnerPause", "padding", "audioFadeMs", "exportSrt", "exportEdl", "muteDeletedOnly", "exportSpeed", "keepDemoPauses", "lowResourceExport",
       "enableVoicePost", "denoiseLevel", "cleanVoice", "normalizeAudio",
-      "skipDeletedToggle", "playDubToggle"
+      "skipDeletedToggle", "playDubToggle", "playSelectedOnlyToggle"
     ];
 
     const state = {
@@ -978,12 +1306,154 @@
       providerPresets: {},
       cliPresets: {},
       activeSegId: null,
+      playStopAt: null,
+      playLockSegId: null,
       hasEnvKey: false,
       services: [],
     };
 
     const $ = (id) => document.getElementById(id);
     const player = $("videoPlayer");
+    const dubAudio = $("dubPreviewAudio");
+    let activeMediaMode = "video";
+
+    function updatePlayPauseIcon(isPlaying) {
+      const icon = $("playPauseIcon");
+      if (!icon) return;
+      icon.innerHTML = isPlaying
+        ? '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>'
+        : '<polygon points="6,4 20,12 6,20"></polygon>';
+    }
+
+    function updateMuteIcon(isMuted) {
+      const icon = $("muteIcon");
+      if (!icon) return;
+      icon.innerHTML = isMuted
+        ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line>'
+        : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>';
+    }
+
+    function getActiveMedia() {
+      return activeMediaMode === "dub" ? dubAudio : player;
+    }
+
+    function syncPlayerBar() {
+      const media = getActiveMedia();
+      const cur = Number(media.currentTime) || 0;
+      const dur = Number.isFinite(media.duration) && media.duration > 0
+        ? media.duration
+        : (activeMediaMode === "video" ? (state.duration || 0) : 0);
+      $("playerTime").textContent = `${fmtTs(cur)} / ${fmtTs(dur)}`;
+      const seek = $("playerSeek");
+      if (seek) seek.value = dur > 0 ? String(Math.round((cur / dur) * 1000)) : "0";
+      updatePlayPauseIcon(!media.paused && !media.ended);
+      updateMuteIcon(Boolean(media.muted));
+    }
+
+    function switchToVideoMedia() {
+      dubAudio.pause();
+      activeMediaMode = "video";
+      const badge = $("playerModeBadge");
+      if (badge) badge.classList.remove("show");
+      syncPlayerBar();
+    }
+
+    function playDubAudio(url, autoPlay = true) {
+      player.pause();
+      activeMediaMode = "dub";
+      const badge = $("playerModeBadge");
+      if (badge) badge.classList.add("show");
+      dubAudio.muted = player.muted;
+      dubAudio.src = url;
+      if (autoPlay) dubAudio.play().catch(() => {});
+      syncPlayerBar();
+    }
+
+    function togglePlayback() {
+      if (activeMediaMode === "dub" && dubAudio.src) {
+        if (!dubAudio.paused && !dubAudio.ended) {
+          dubAudio.pause();
+        } else {
+          if (dubAudio.ended) dubAudio.currentTime = 0;
+          dubAudio.play().catch(() => {});
+        }
+        syncPlayerBar();
+      } else if (player.src) {
+        if (!player.paused) player.pause();
+        else player.play().catch(() => {});
+        syncPlayerBar();
+      }
+    }
+
+    function switchLeftTab(tabName) {
+      const target = (tabName === "dub" || tabName === "export") ? tabName : "analyze";
+      document.querySelectorAll(".pane-tab[data-tab]").forEach(btn => {
+        const active = btn.dataset.tab === target;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      $("tabPanelAnalyze").classList.toggle("active", target === "analyze");
+      $("tabPanelDub").classList.toggle("active", target === "dub");
+      $("tabPanelExport").classList.toggle("active", target === "export");
+    }
+
+    document.querySelectorAll(".pane-tab[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => switchLeftTab(btn.dataset.tab));
+    });
+
+    function setLlmLogVisible(show) {
+      const wrap = $("llmLogWrap");
+      const btn = $("toggleLlmLogBtn");
+      if (!wrap || !btn) return;
+      wrap.classList.toggle("show", Boolean(show));
+      btn.textContent = show ? t("hideLogBtn") : t("showLogBtn");
+    }
+
+    $("toggleLlmLogBtn").addEventListener("click", () => {
+      const showing = $("llmLogWrap").classList.contains("show");
+      setLlmLogVisible(!showing);
+    });
+
+    function updateLeftBadges() {
+      const aiBadge = $("aiModeSummaryBadge");
+      if (aiBadge) {
+        const mode = $("callMode").value;
+        aiBadge.textContent = mode === "api" ? "API" : (mode === "cli" ? "CLI" : t("badgeRules"));
+      }
+      const scriptBadge = $("scriptSummaryBadge");
+      if (scriptBadge) {
+        const filled = Boolean(($("scriptText").value || "").trim());
+        scriptBadge.style.display = filled ? "inline-flex" : "none";
+        scriptBadge.textContent = t("badgeFilled");
+      }
+      const cutBadge = $("cutSummaryBadge");
+      if (cutBadge) {
+        cutBadge.textContent = $("muteDeletedOnly").checked
+          ? t("badgeMuteSkipped")
+          : `${$("minPause").value}s · ${$("padding").value}s`;
+      }
+      const voiceBadge = $("voicePostSummaryBadge");
+      if (voiceBadge) {
+        const on = $("enableVoicePost").checked;
+        voiceBadge.textContent = on ? t("badgeOn") : t("badgeOff");
+        voiceBadge.classList.toggle("on", on);
+      }
+      const dubCount = Object.keys(state.dubMap || {}).length;
+      const dubBadge = $("dubTabBadge");
+      if (dubBadge) {
+        dubBadge.style.display = dubCount > 0 ? "inline-flex" : "none";
+        dubBadge.textContent = String(dubCount);
+      }
+      const dubHint = $("dubCountHint");
+      if (dubHint) {
+        dubHint.style.display = dubCount > 0 ? "inline-flex" : "none";
+        dubHint.textContent = t("dubCountFmt").replace("{n}", String(dubCount));
+      }
+      const exportDot = $("exportTabDot");
+      if (exportDot) {
+        exportDot.style.display = state.segments.length > 0 ? "inline-block" : "none";
+      }
+    }
 
     let _userdataSyncTimer = null;
     function syncUserdataToDisk() {
@@ -1009,7 +1479,7 @@
     // --- Language (ZH / EN, extensible via /i18n.js) ---
     const I18N = window.ATH_I18N || { zh: {}, en: {} };
     let currentLang = localStorage.getItem(LANG_KEY) || localStorage.getItem(LEGACY_LANG_KEY) || "zh";
-    function t(key) { return (I18N[currentLang] && I18N[currentLang][key]) || (I18N.zh && I18N.zh[key]) || key; }
+    function t(key, fallback) { return (I18N[currentLang] && I18N[currentLang][key]) || (I18N.zh && I18N.zh[key]) || fallback || key; }
     function applyLang(lang, persist = true) {
       currentLang = I18N[lang] ? lang : "zh";
       if (persist) {
@@ -1018,10 +1488,12 @@
       }
       $("langToggleBtn").textContent = currentLang === "zh" ? "EN" : "中";
       document.querySelectorAll("[data-i18n]").forEach(el => {
-        el.textContent = t(el.dataset.i18n);
+        if (!("i18nFallback" in el.dataset)) el.dataset.i18nFallback = el.textContent;
+        el.textContent = t(el.dataset.i18n, el.dataset.i18nFallback);
       });
       document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
-        el.placeholder = t(el.dataset.i18nPlaceholder);
+        if (!("i18nPlaceholderFallback" in el.dataset)) el.dataset.i18nPlaceholderFallback = el.placeholder;
+        el.placeholder = t(el.dataset.i18nPlaceholder, el.dataset.i18nPlaceholderFallback);
       });
       document.title = t("brandName");
       const barTitle = document.querySelector(".svc-bar-title");
@@ -1030,6 +1502,10 @@
       $("themeLabel").textContent = curTheme === "dark" ? t("themeLight") : t("themeDark");
       if (typeof renderHotwordPresets === "function") renderHotwordPresets($("hotwordPreset").value);
       if (typeof updateStats === "function") updateStats();
+      if (typeof updateLeftBadges === "function") updateLeftBadges();
+      if ($("toggleLlmLogBtn") && $("llmLogWrap")) {
+        $("toggleLlmLogBtn").textContent = $("llmLogWrap").classList.contains("show") ? t("hideLogBtn") : t("showLogBtn");
+      }
       refreshServices();
     }
     $("langToggleBtn").addEventListener("click", () => applyLang(currentLang === "zh" ? "en" : "zh", true));
@@ -1078,6 +1554,7 @@
       const obj = collectSettingsObject();
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(obj));
       syncUserdataToDisk();
+      if (typeof updateLeftBadges === "function") updateLeftBadges();
     }
 
     function restoreSettings() {
@@ -1132,7 +1609,40 @@
       $("cliConfigBox").style.display = mode === "cli" ? "block" : "none";
       $("rulesConfigBox").style.display = mode === "rules" ? "block" : "none";
       $("voicePostBox").style.display = $("enableVoicePost").checked ? "block" : "none";
+
+      const muteOnly = $("muteDeletedOnly").checked;
+      $("keepDemoPauses").disabled = muteOnly;
+      const keepLabel = $("keepDemoPausesLabel");
+      if (keepLabel) keepLabel.style.opacity = muteOnly ? "0.5" : "";
+      const cutBox = $("cutTimingDetailsBox");
+      if (cutBox) cutBox.style.opacity = muteOnly ? "0.55" : "";
+
+      const spd = Math.max(0.5, Math.min(3.0, Number($("exportSpeed").value) || 1.0));
+      if ($("exportSpeedRange")) $("exportSpeedRange").value = String(spd);
+
+      const gptBox = $("gptSovitsBox");
+      if (gptBox) gptBox.style.display = $("ttsBackend").value === "gpt_sovits" ? "block" : "none";
+
+      if (typeof updateLeftBadges === "function") updateLeftBadges();
     }
+
+    $("exportSpeedRange").addEventListener("input", () => {
+      const v = Math.max(0.5, Math.min(3.0, Number($("exportSpeedRange").value) || 1.0));
+      $("exportSpeed").value = v.toFixed(2).replace(/\.?0+$/, "") || "1";
+      saveSettings();
+    });
+    $("exportSpeed").addEventListener("input", () => {
+      const n = Number($("exportSpeed").value);
+      if (Number.isFinite(n) && n >= 0.5 && n <= 3.0) {
+        $("exportSpeedRange").value = String(n);
+      }
+    });
+    $("exportSpeed").addEventListener("change", () => {
+      const n = Math.max(0.5, Math.min(3.0, Number($("exportSpeed").value) || 1.0));
+      $("exportSpeed").value = n.toFixed(2).replace(/\.?0+$/, "") || "1";
+      $("exportSpeedRange").value = String(n);
+      saveSettings();
+    });
 
     for (const id of PERSIST_IDS) {
       const el = $(id);
@@ -1208,6 +1718,7 @@
       } else {
         applyLang(currentLang, false);
       }
+      if ($("ttsBackend").value === "gpt_sovits") refreshGptSovitsInfo();
     }
 
     $("providerPreset").addEventListener("change", () => {
@@ -1239,7 +1750,7 @@
       } else if (presetName.includes("Claude")) {
         const flags = [];
         if (model) flags.push(`--model ${model}`);
-        if (effort) flags.push(`--effort ${effort}`);
+        if (effort && effort !== "none") flags.push(`--effort ${effort}`);
         if (flags.length) cmd = baseCmd + " " + flags.join(" ");
       } else if (presetName.toLowerCase().includes("agy")) {
         const flags = [];
@@ -1263,6 +1774,286 @@
     $("ttsBackend").addEventListener("change", () => {
       const info = state.ttsBackends[$("ttsBackend").value];
       if (info && info.default_url) { $("ttsBaseUrl").value = info.default_url; saveSettings(); }
+      syncConditionalBoxes();
+      if ($("ttsBackend").value === "gpt_sovits") refreshGptSovitsInfo();
+    });
+
+    let _gptWebuiState = { running: false, starting: false, url: "http://127.0.0.1:9874" };
+
+    function syncWeightDelButtons() {
+      const delGpt = $("delGptWeightBtn");
+      const delSov = $("delSovitsWeightBtn");
+      if (delGpt) delGpt.disabled = !($("gptWeightSelect") && $("gptWeightSelect").value);
+      if (delSov) delSov.disabled = !($("sovitsWeightSelect") && $("sovitsWeightSelect").value);
+    }
+
+    async function deleteSelectedWeight(selectEl, btnEl) {
+      if (!selectEl || !selectEl.value) return;
+      const label = (selectEl.options[selectEl.selectedIndex] && selectEl.options[selectEl.selectedIndex].text) || selectEl.value;
+      if (!confirm(`确定永久删除权重文件？\n${label}\n\n（删除后无法恢复）`)) return;
+      const statusEl = $("gptSovitsStatus");
+      if (btnEl) btnEl.disabled = true;
+      try {
+        const res = await fetch("/api/tts/gptsovits/delete-weight", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ weight_path: selectEl.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || data.message || "删除失败");
+        selectEl.value = "";
+        await refreshGptSovitsInfo();
+        saveSettings();
+        const msg = data.message || `已删除权重：${label}`;
+        if (statusEl) {
+          statusEl.className = "inline-hint ok";
+          statusEl.textContent = msg;
+        }
+        $("statusText").textContent = msg;
+      } catch (err) {
+        if (statusEl) {
+          statusEl.className = "inline-hint err";
+          statusEl.textContent = "删除权重失败：" + (err.message || "未知错误");
+        }
+      } finally {
+        syncWeightDelButtons();
+      }
+    }
+
+    async function refreshGptSovitsInfo() {
+      const statusEl = $("gptSovitsStatus");
+      const gptSel = $("gptWeightSelect");
+      const sovSel = $("sovitsWeightSelect");
+      const openBtn = $("openGptWebuiBtn");
+      const stopBtn = $("stopGptWebuiBtn");
+      if (!gptSel || !sovSel) return;
+
+      const prevGpt = gptSel.value;
+      const prevSov = sovSel.value;
+      try {
+        const res = await fetch("/api/tts/gptsovits/weights");
+        const data = await res.json();
+        const defLabel = escapeHtml(t("defaultWeightOpt"));
+        const gptList = data.gpt_weights || [];
+        const sovList = data.sovits_weights || [];
+        gptSel.innerHTML = `<option value="">${defLabel}</option>` +
+          gptList.map(w => `<option value="${escapeHtml(w.path)}">${escapeHtml(w.label)}</option>`).join("");
+        sovSel.innerHTML = `<option value="">${defLabel}</option>` +
+          sovList.map(w => `<option value="${escapeHtml(w.path)}">${escapeHtml(w.label)}</option>`).join("");
+        if (prevGpt && gptList.some(w => w.path === prevGpt)) gptSel.value = prevGpt;
+        if (prevSov && sovList.some(w => w.path === prevSov)) sovSel.value = prevSov;
+
+        const webui = data.webui || {};
+        const installed = Boolean(data.installed);
+        const isRunning = webui.status === "running";
+        const isStarting = webui.status === "starting";
+        _gptWebuiState = {
+          running: isRunning,
+          starting: isStarting,
+          url: webui.url || `http://127.0.0.1:${webui.port || 9874}`,
+        };
+        if (openBtn) openBtn.disabled = !installed || isStarting;
+        if (stopBtn) stopBtn.disabled = !(isRunning || isStarting);
+        if (statusEl) {
+          statusEl.className = "inline-hint" + (installed ? "" : " warn");
+          if (!installed) {
+            statusEl.textContent = webui.install_hint || "未检测到 GPT-SoVITS 微调台（engines/GPT-SoVITS/webui.py）";
+          } else if (isRunning || isStarting) {
+            statusEl.className = "inline-hint ok";
+            statusEl.textContent = `微调台${isRunning ? "运行中" : "启动中"} (:${webui.port || 9874}) · 已发现 ${gptList.length} 个 GPT / ${sovList.length} 个 SoVITS 权重`;
+          } else {
+            statusEl.textContent = (gptList.length || sovList.length)
+              ? `已发现 ${gptList.length} 个 GPT / ${sovList.length} 个 SoVITS 权重，选择后点「应用微调权重」热切换`
+              : t("gptFinetuneHint");
+          }
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.className = "inline-hint err";
+          statusEl.textContent = "获取 GPT-SoVITS 权重列表失败：" + err.message;
+        }
+      } finally {
+        syncWeightDelButtons();
+      }
+    }
+
+    $("gptWeightSelect").addEventListener("change", syncWeightDelButtons);
+    $("sovitsWeightSelect").addEventListener("change", syncWeightDelButtons);
+    $("delGptWeightBtn").addEventListener("click", () => deleteSelectedWeight($("gptWeightSelect"), $("delGptWeightBtn")));
+    $("delSovitsWeightBtn").addEventListener("click", () => deleteSelectedWeight($("sovitsWeightSelect"), $("delSovitsWeightBtn")));
+
+    $("refreshGptWeightsBtn").addEventListener("click", refreshGptSovitsInfo);
+
+    $("pickGptMediaBtn").addEventListener("click", async () => {
+      const picked = await pickLocalPath("media", $("gptTrainMedia").value || $("videoPath").value, $("pickGptMediaBtn"));
+      if (picked) $("gptTrainMedia").value = picked;
+    });
+
+    $("oneClickTrainGptBtn").addEventListener("click", async () => {
+      const media = ($("gptTrainMedia").value || "").trim() || ($("videoPath").value || "").trim();
+      const statusEl = $("gptSovitsStatus");
+      if (!media) {
+        if (statusEl) {
+          statusEl.className = "inline-hint warn";
+          statusEl.textContent = "请先选择训练音频/视频，或在上方加载本地视频。";
+        }
+        return;
+      }
+      const btn = $("oneClickTrainGptBtn");
+      btn.disabled = true;
+      $("applyGptWeightsBtn").disabled = true;
+      $("progressFill").style.width = "2%";
+      $("llmLog").value = "";
+      setLlmLogVisible(true);
+      if (statusEl) {
+        statusEl.className = "inline-hint";
+        statusEl.textContent = `正在启动一键微调（标注引擎：${$("whisperModel").value}）...`;
+      }
+      try {
+        await consumeSSE("/api/tts/gptsovits/train", {
+          media_path: media,
+          exp_name: ($("gptExpName").value || "MyVoice").trim(),
+          asr_model: $("whisperModel").value,
+          language: $("language").value,
+          hotwords: $("hotwords").value,
+          base_url: $("ttsBaseUrl").value,
+        }, {
+          progress: (d) => {
+            const pct = Math.round((d.ratio || 0) * 100);
+            $("progressFill").style.width = pct + "%";
+            $("statusText").textContent = d.desc || "微调中...";
+            if (statusEl) statusEl.textContent = d.desc || "微调中...";
+          },
+          log: (d) => {
+            const logEl = $("llmLog");
+            const next = (logEl.value ? logEl.value : "") + (d.line || "") + "\n";
+            logEl.value = next.length > 12000 ? next.slice(-12000) : next;
+            logEl.scrollTop = logEl.scrollHeight;
+          },
+          done: async (d) => {
+            $("progressFill").style.width = "100%";
+            await refreshGptSovitsInfo();
+            if (d.gpt_path) $("gptWeightSelect").value = d.gpt_path;
+            if (d.sovits_path) $("sovitsWeightSelect").value = d.sovits_path;
+            syncWeightDelButtons();
+            saveSettings();
+            const msg = d.applied
+              ? `一键微调完成（${d.exp_name}，${d.clips} 段），已自动热切换生效！`
+              : `一键微调完成（${d.exp_name}，${d.clips} 段），启动 GPT-SoVITS 服务后点「应用微调权重」生效。`;
+            $("statusText").textContent = msg;
+            if (statusEl) {
+              statusEl.className = "inline-hint ok";
+              statusEl.textContent = msg;
+            }
+          },
+          error: (d) => {
+            const errMsg = "一键微调失败：" + (d.message || "未知错误");
+            $("statusText").textContent = errMsg;
+            if (statusEl) {
+              statusEl.className = "inline-hint err";
+              statusEl.textContent = errMsg;
+            }
+            alert(errMsg);
+          },
+        });
+      } catch (err) {
+        const errMsg = "一键微调异常：" + err.message;
+        $("statusText").textContent = errMsg;
+        if (statusEl) {
+          statusEl.className = "inline-hint err";
+          statusEl.textContent = errMsg;
+        }
+      } finally {
+        btn.disabled = false;
+        $("applyGptWeightsBtn").disabled = false;
+      }
+    });
+
+    $("applyGptWeightsBtn").addEventListener("click", async () => {
+      const btn = $("applyGptWeightsBtn");
+      const statusEl = $("gptSovitsStatus");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/tts/gptsovits/set-weights", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            base_url: $("ttsBaseUrl").value,
+            gpt_path: $("gptWeightSelect").value,
+            sovits_path: $("sovitsWeightSelect").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || data.message || "切换失败");
+        if (statusEl) {
+          statusEl.className = "inline-hint ok";
+          statusEl.textContent = data.message || "已切换 GPT-SoVITS 音色权重";
+        }
+        $("statusText").textContent = data.message || "已切换 GPT-SoVITS 音色权重";
+      } catch (err) {
+        if (statusEl) {
+          statusEl.className = "inline-hint err";
+          statusEl.textContent = err.message || "切换失败";
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("openGptWebuiBtn").addEventListener("click", async () => {
+      const btn = $("openGptWebuiBtn");
+      const statusEl = $("gptSovitsStatus");
+      if (_gptWebuiState.running && _gptWebuiState.url) {
+        window.open(_gptWebuiState.url, "tz_gptsovits_webui");
+        if (statusEl) {
+          statusEl.className = "inline-hint ok";
+          statusEl.textContent = `微调台已在运行，已为您切换至 ${_gptWebuiState.url}`;
+        }
+        return;
+      }
+      btn.disabled = true;
+      if (statusEl) {
+        statusEl.className = "inline-hint";
+        statusEl.textContent = "正在启动微调训练台（首次运行可能自动补装训练依赖，请稍候）...";
+      }
+      try {
+        const res = await fetch("/api/tts/gptsovits/webui/start", { method: "POST" });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.message || "启动失败");
+        if (data.url) window.open(data.url, "tz_gptsovits_webui");
+        if (statusEl) {
+          statusEl.className = "inline-hint ok";
+          statusEl.textContent = data.message || "微调训练台已启动";
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.className = "inline-hint err";
+          statusEl.textContent = err.message || "启动失败";
+        }
+      } finally {
+        await refreshGptSovitsInfo();
+      }
+    });
+
+    $("stopGptWebuiBtn").addEventListener("click", async () => {
+      const btn = $("stopGptWebuiBtn");
+      const statusEl = $("gptSovitsStatus");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/tts/gptsovits/webui/stop", { method: "POST" });
+        const data = await res.json();
+        if (statusEl) {
+          statusEl.className = "inline-hint " + (data.ok ? "ok" : "err");
+          statusEl.textContent = data.message || (data.ok ? "已停止 GPT-SoVITS 微调台" : "停止失败");
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.className = "inline-hint err";
+          statusEl.textContent = "停止微调台失败：" + err.message;
+        }
+      } finally {
+        await refreshGptSovitsInfo();
+      }
     });
 
     $("saveEnvBtn").addEventListener("click", async () => {
@@ -1332,9 +2123,7 @@
         $("ttsRefAudio").value = data.ref_audio_path;
         $("ttsRefText").value = seg.text || "";
         saveSettings();
-        const aud = $("dubPreviewAudio");
-        aud.src = data.audio_url + "&t=" + Date.now();
-        aud.style.display = "block";
+        playDubAudio(data.audio_url + "&t=" + Date.now(), false);
         $("statusText").textContent = `已截取片段 #${seg.id} 作为参考干声`;
       } catch (err) {
         alert("提取失败：\n" + err.message);
@@ -1365,10 +2154,7 @@
         state.dubMap[String(seg.id)] = data.wav_path;
         state.deleteIds.delete(seg.id);
         renderTranscript();
-        const aud = $("dubPreviewAudio");
-        aud.src = data.audio_url + "&t=" + Date.now();
-        aud.style.display = "block";
-        aud.play().catch(() => {});
+        playDubAudio(data.audio_url + "&t=" + Date.now(), true);
         $("clearDubBtn").disabled = false;
         $("statusText").textContent = `#${seg.id} 补录完成 (${data.duration}s)`;
       } catch (err) {
@@ -1436,10 +2222,7 @@
       state.dubMap[String(segId)] = data.wav_path;
       state.deleteIds.delete(segId);
       renderTranscript();
-      const aud = $("dubPreviewAudio");
-      aud.src = data.audio_url + "&t=" + Date.now();
-      aud.style.display = "block";
-      aud.play().catch(() => {});
+      playDubAudio(data.audio_url + "&t=" + Date.now(), true);
       $("clearDubBtn").disabled = false;
       $("statusText").textContent = `#${segId} 手动补录已绑定 (${data.duration}s)`;
     }
@@ -1546,15 +2329,156 @@
       if (!clean) return;
       $("videoPath").value = clean;
       state.videoPath = clean;
+      switchToVideoMedia();
       player.src = "/api/media?path=" + encodeURIComponent(clean);
     }
 
+    async function pickLocalPath(mode, initialPath, btn) {
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch("/api/pick-path", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, initial_path: initialPath || "" }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "无法打开系统选择对话框");
+        return data.path || "";
+      } catch (err) {
+        alert(err.message || "打开选择对话框失败");
+        return "";
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    $("pickVideoBtn").addEventListener("click", async () => {
+      const picked = await pickLocalPath("video", $("videoPath").value, $("pickVideoBtn"));
+      if (picked) loadLocalVideo(picked);
+    });
+
+    $("pickOutputDirBtn").addEventListener("click", async () => {
+      const picked = await pickLocalPath("dir", $("outputDir").value || $("videoPath").value, $("pickOutputDirBtn"));
+      if (picked) {
+        $("outputDir").value = picked;
+        saveSettings();
+      }
+    });
+
     $("loadVideoBtn").addEventListener("click", () => loadLocalVideo($("videoPath").value));
+
+    let _playStopRaf = null;
+    function _watchSelectedOnlyStop() {
+      if (_playStopRaf !== null) {
+        cancelAnimationFrame(_playStopRaf);
+        _playStopRaf = null;
+      }
+      if (player.paused || !$("playSelectedOnlyToggle").checked || state.playStopAt === null) {
+        return;
+      }
+      if (player.currentTime >= state.playStopAt - 0.015) {
+        player.pause();
+        player.currentTime = state.playStopAt;
+        return;
+      }
+      _playStopRaf = requestAnimationFrame(_watchSelectedOnlyStop);
+    }
+
+    $("playSelectedOnlyToggle").addEventListener("change", () => {
+      if (!$("playSelectedOnlyToggle").checked) {
+        state.playStopAt = null;
+        state.playLockSegId = null;
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if ($("diagBackdrop") && $("diagBackdrop").classList.contains("show")) return;
+
+      const el = document.activeElement || e.target;
+      if (el) {
+        const tag = (el.tagName || "").toUpperCase();
+        if (tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable) return;
+        if (tag === "INPUT") {
+          const type = (el.type || "text").toLowerCase();
+          if (!["checkbox", "radio", "range", "button", "submit"].includes(type)) return;
+        }
+      }
+
+      e.preventDefault();
+      togglePlayback();
+    });
+
+    $("playPauseBtn").addEventListener("click", togglePlayback);
+    player.addEventListener("click", togglePlayback);
+    $("playerModeBadge").addEventListener("click", switchToVideoMedia);
+    $("playerSeek").addEventListener("input", () => {
+      const media = getActiveMedia();
+      const dur = Number.isFinite(media.duration) && media.duration > 0
+        ? media.duration
+        : (activeMediaMode === "video" ? (state.duration || 0) : 0);
+      if (dur > 0) {
+        media.currentTime = (Number($("playerSeek").value) / 1000) * dur;
+        syncPlayerBar();
+      }
+    });
+    $("muteBtn").addEventListener("click", () => {
+      const next = !player.muted;
+      player.muted = next;
+      dubAudio.muted = next;
+      updateMuteIcon(next);
+    });
+    $("fullscreenBtn").addEventListener("click", () => {
+      if (player.requestFullscreen) player.requestFullscreen().catch(() => {});
+      else if (player.webkitRequestFullscreen) player.webkitRequestFullscreen();
+    });
+
+    for (const evName of ["loadedmetadata", "pause", "ended"]) {
+      player.addEventListener(evName, () => {
+        if (activeMediaMode === "video") syncPlayerBar();
+      });
+      dubAudio.addEventListener(evName, () => {
+        if (activeMediaMode === "dub") syncPlayerBar();
+      });
+    }
+    dubAudio.addEventListener("play", () => {
+      if (activeMediaMode === "dub") syncPlayerBar();
+    });
+    dubAudio.addEventListener("timeupdate", () => {
+      if (activeMediaMode === "dub") syncPlayerBar();
+    });
+
+    player.addEventListener("play", () => {
+      if (activeMediaMode === "video") syncPlayerBar();
+      if ($("playSelectedOnlyToggle").checked && state.activeSegId !== null) {
+        const seg = state.segments.find(s => s.id === state.activeSegId);
+        if (seg) {
+          state.playLockSegId = seg.id;
+          state.playStopAt = seg.end;
+          if (player.currentTime < seg.start - 0.05 || player.currentTime >= seg.end - 0.03) {
+            player.currentTime = seg.start;
+          }
+          _watchSelectedOnlyStop();
+          return;
+        }
+      }
+      state.playStopAt = null;
+      state.playLockSegId = null;
+    });
 
     player.addEventListener("timeupdate", () => {
       const t = player.currentTime;
-      $("playerTime").textContent = `${fmtTs(t)} / ${fmtTs(player.duration || state.duration)}`;
+      if (activeMediaMode === "video") syncPlayerBar();
       if (!state.segments.length) return;
+
+      if ($("playSelectedOnlyToggle").checked && state.playStopAt !== null) {
+        if (!player.paused && t >= state.playStopAt - 0.015) {
+          player.pause();
+          player.currentTime = state.playStopAt;
+        }
+        return;
+      }
 
       const cur = state.segments.find(s => t >= s.start && t < s.end);
       if ($("skipDeletedToggle").checked) {
@@ -1612,6 +2536,7 @@
       const box = $("transcriptBox");
       if (!state.segments.length) {
         box.innerHTML = `<div class="empty-tip">暂无片段</div>`;
+        updateLeftBadges();
         return;
       }
       box.innerHTML = state.segments.map(s => {
@@ -1629,6 +2554,7 @@
           `</span>`;
       }).join(" ");
       updateStats();
+      updateLeftBadges();
     }
 
     const tBox = $("transcriptBox");
@@ -1743,19 +2669,22 @@
       const seg = state.segments.find(s => s.id === id);
       if (!seg) return;
       state.activeSegId = id;
+      if ($("playSelectedOnlyToggle").checked) {
+        state.playLockSegId = seg.id;
+        state.playStopAt = seg.end;
+      } else {
+        state.playLockSegId = null;
+        state.playStopAt = null;
+      }
       document.querySelectorAll(".seg.active").forEach(el => el.classList.remove("active"));
       segEl.classList.add("active");
       if (!player.src && state.videoPath) loadLocalVideo(state.videoPath);
       player.currentTime = seg.start;
       const dubPath = state.dubMap[String(id)];
       if (dubPath && $("playDubToggle").checked) {
-        player.pause();
-        const aud = $("dubPreviewAudio");
-        aud.src = "/api/tts/audio?path=" + encodeURIComponent(dubPath) + "&t=" + Date.now();
-        aud.style.display = "block";
-        aud.play().catch(() => {});
+        playDubAudio("/api/tts/audio?path=" + encodeURIComponent(dubPath) + "&t=" + Date.now(), true);
       } else {
-        $("dubPreviewAudio").pause();
+        switchToVideoMedia();
         player.play().catch(() => {});
       }
     });
@@ -1865,11 +2794,18 @@
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       const reader = new FileReader();
-      reader.onload = () => { $("scriptText").value = String(reader.result || ""); };
+      reader.onload = () => {
+        $("scriptText").value = String(reader.result || "");
+        updateLeftBadges();
+      };
       reader.readAsText(f, "utf-8");
       e.target.value = "";
     });
-    $("clearScriptBtn").addEventListener("click", () => { $("scriptText").value = ""; });
+    $("scriptText").addEventListener("input", updateLeftBadges);
+    $("clearScriptBtn").addEventListener("click", () => {
+      $("scriptText").value = "";
+      updateLeftBadges();
+    });
 
     $("analyzeBtn").addEventListener("click", async () => {
       const hintEl = $("analyzeInlineHint");
@@ -1892,13 +2828,15 @@
         const baseInput = $("baseUrl").value.trim();
         const isLocalEndpoint = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(baseInput);
         if (!keyInput && !state.hasEnvKey && !isLocalEndpoint) {
-          showInlineHint("请先在下方「AI 接口 / 本地 CLI」填写 API Key（可点「测试连通性」验证），或切换至「本地规则（免 AI）」。");
+          showInlineHint("请先在「分析引擎（AI / 本地规则）」填写 API Key（可点「测试连通性」验证），或切换至「本地规则（免 AI）」。");
+          switchLeftTab("analyze");
           $("aiDetailsBox").open = true;
           $("apiKey").focus();
           return;
         }
       } else if (mode === "cli" && !$("cliCommand").value.trim()) {
-        showInlineHint("请先在下方「AI 接口 / 本地 CLI」选择或填写本地 CLI 命令，或切换至「本地规则（免 AI）」。");
+        showInlineHint("请先在「分析引擎（AI / 本地规则）」选择或填写本地 CLI 命令，或切换至「本地规则（免 AI）」。");
+        switchLeftTab("analyze");
         $("aiDetailsBox").open = true;
         $("cliCommand").focus();
         return;
@@ -1933,6 +2871,7 @@
             $("statusText").textContent = d.desc;
           },
           llm_chunk: (d) => {
+            setLlmLogVisible(true);
             const logEl = $("llmLog");
             logEl.value = d.text;
             logEl.scrollTop = logEl.scrollHeight;
@@ -1995,6 +2934,8 @@
           export_srt: $("exportSrt").checked,
           export_edl: $("exportEdl").checked,
           low_resource: $("lowResourceExport").checked,
+          mute_deleted_only: $("muteDeletedOnly").checked,
+          export_speed: Math.max(0.5, Math.min(3.0, Number($("exportSpeed").value) || 1.0)),
           dub_map: state.dubMap,
         }, {
           progress: (d) => {

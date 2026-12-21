@@ -222,3 +222,86 @@ def save_manual_dub(
         out_wav.unlink(missing_ok=True)
         raise RuntimeError("录音或上传音频有效时长过短（<=0.05s），请重新录制。")
     return out_wav, round(dur, 3)
+
+
+def list_gptsovits_weights(gptsovits_dir: Path) -> dict[str, list[dict[str, str]]]:
+    """Scan GPT_weights* (*.ckpt) and SoVITS_weights* (*.pth) ordered newest-first."""
+    base = Path(gptsovits_dir)
+    if not base.is_dir():
+        return {"gpt_weights": [], "sovits_weights": []}
+
+    def _collect(prefix: str, pattern: str) -> list[dict[str, str]]:
+        found: list[tuple[float, Path]] = []
+        for sub in base.iterdir():
+            if not sub.is_dir() or not sub.name.startswith(prefix):
+                continue
+            for f in sub.glob(pattern):
+                if f.is_file():
+                    try:
+                        mtime = f.stat().st_mtime
+                    except OSError:
+                        mtime = 0.0
+                    found.append((mtime, f))
+        found.sort(key=lambda item: item[0], reverse=True)
+        return [
+            {"label": f"{p.parent.name}/{p.name}", "path": str(p)}
+            for _, p in found
+        ]
+
+    return {
+        "gpt_weights": _collect("GPT_weights", "*.ckpt"),
+        "sovits_weights": _collect("SoVITS_weights", "*.pth"),
+    }
+
+
+def delete_gptsovits_weight(gptsovits_dir: Path, weight_path: str) -> dict[str, Any]:
+    """Safely delete a custom fine-tuned weight file under GPT_weights* or SoVITS_weights*."""
+    base = Path(gptsovits_dir).resolve()
+    raw = (weight_path or "").strip()
+    if not raw:
+        raise ValueError("请先选择要删除的权重文件")
+    target = Path(raw).resolve()
+    if not target.is_file():
+        raise FileNotFoundError("权重文件不存在")
+
+    parent_name = target.parent.name
+    suffix = target.suffix.lower()
+    is_valid_gpt = parent_name.startswith("GPT_weights") and suffix == ".ckpt"
+    is_valid_sovits = parent_name.startswith("SoVITS_weights") and suffix == ".pth"
+    if target.parent.parent != base or not (is_valid_gpt or is_valid_sovits):
+        raise ValueError("仅允许删除自定义微调权重目录中的 .ckpt / .pth 文件")
+
+    target.unlink()
+    label = f"{parent_name}/{target.name}"
+    return {"ok": True, "deleted": label, "message": f"已删除权重：{label}"}
+
+
+def set_gptsovits_weights(
+    base_url: str,
+    gpt_path: str = "",
+    sovits_path: str = "",
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Hot-switch GPT-SoVITS api_v2 weights via /set_gpt_weights and /set_sovits_weights."""
+    url_root = (base_url or "").strip().rstrip("/")
+    if not url_root:
+        raise ValueError("请先填写 GPT-SoVITS 服务地址（例如 http://127.0.0.1:9880）。")
+    gpt_clean = (gpt_path or "").strip()
+    sovits_clean = (sovits_path or "").strip()
+    if not gpt_clean and not sovits_clean:
+        return {"ok": True, "message": "未指定自定义权重，继续使用当前默认底模"}
+
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            if gpt_clean:
+                r = client.get(f"{url_root}/set_gpt_weights", params={"weights_path": gpt_clean})
+                if r.status_code != 200:
+                    raise RuntimeError(f"切换 GPT 权重失败 ({r.status_code}): {r.text[:300]}")
+            if sovits_clean:
+                r = client.get(f"{url_root}/set_sovits_weights", params={"weights_path": sovits_clean})
+                if r.status_code != 200:
+                    raise RuntimeError(f"切换 SoVITS 权重失败 ({r.status_code}): {r.text[:300]}")
+    except httpx.ConnectError as exc:
+        raise ConnectionError("请先在底部服务控制台启动 GPT-SoVITS 服务") from exc
+
+    return {"ok": True, "message": "已切换 GPT-SoVITS 音色权重"}

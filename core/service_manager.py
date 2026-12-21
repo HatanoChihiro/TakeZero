@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import signal
 import socket
 import subprocess
 import threading
@@ -15,6 +16,7 @@ from typing import Any
 
 from core.runtime_env import (
     LOGS_DIR,
+    PROJECT_ROOT,
     build_cache_env,
     get_models_dir,
     load_project_env,
@@ -48,6 +50,8 @@ class ServiceSpec:
 
 
 _GPTSOVITS_PORT = int(os.getenv("GPTSOVITS_PORT", "9880") or "9880")
+_GPTSOVITS_DIR = str(resolve_project_path(os.getenv("GPTSOVITS_DIR", ""), "engines/GPT-SoVITS"))
+_GPTSOVITS_WEBUI_PORT = int(os.getenv("GPTSOVITS_WEBUI_PORT", "9874") or "9874")
 
 SERVICE_SPECS: dict[str, ServiceSpec] = {
     "indextts": ServiceSpec(
@@ -65,9 +69,21 @@ SERVICE_SPECS: dict[str, ServiceSpec] = {
         id="gptsovits",
         name="GPT-SoVITS",
         port=_GPTSOVITS_PORT,
-        cwd=str(resolve_project_path(os.getenv("GPTSOVITS_DIR", ""), "engines/GPT-SoVITS")),
+        cwd=_GPTSOVITS_DIR,
         cmd=[_TTS_PYTHON, "api_v2.py", "-a", "127.0.0.1", "-p", str(_GPTSOVITS_PORT)],
         marker_files=("api_v2.py",),
+    ),
+    "gptsovits_webui": ServiceSpec(
+        id="gptsovits_webui",
+        name="GPT-SoVITS 微调台",
+        port=_GPTSOVITS_WEBUI_PORT,
+        cwd=_GPTSOVITS_DIR,
+        cmd=[_TTS_PYTHON, "webui.py"],
+        marker_files=("webui.py",),
+        extra_env={
+            "is_share": "False",
+            "webui_port_main": str(_GPTSOVITS_WEBUI_PORT),
+        },
     ),
 }
 
@@ -78,6 +94,141 @@ def is_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.25) -> b
             return True
     except OSError:
         return False
+
+
+_JOB_HANDLE: int | None = None
+_JOB_LOCK = threading.Lock()
+
+
+def _get_kill_on_close_job() -> int | None:
+    """Create a Windows Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE once per process."""
+    global _JOB_HANDLE
+    if os.name != "nt":
+        return None
+    with _JOB_LOCK:
+        if _JOB_HANDLE is not None:
+            return _JOB_HANDLE
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class IO_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("ReadOperationCount", ctypes.c_uint64),
+                    ("WriteOperationCount", ctypes.c_uint64),
+                    ("OtherOperationCount", ctypes.c_uint64),
+                    ("ReadTransferCount", ctypes.c_uint64),
+                    ("WriteTransferCount", ctypes.c_uint64),
+                    ("OtherTransferCount", ctypes.c_uint64),
+                ]
+
+            class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_int64),
+                    ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
+
+            class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+                _fields_ = [
+                    ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                    ("IoInfo", IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            kernel32 = ctypes.windll.kernel32
+            job = kernel32.CreateJobObjectW(None, None)
+            if not job:
+                return None
+            info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            ok = kernel32.SetInformationJobObject(
+                job,
+                9,  # JobObjectExtendedLimitInformation
+                ctypes.byref(info),
+                ctypes.sizeof(info),
+            )
+            if not ok:
+                kernel32.CloseHandle(job)
+                return None
+            _JOB_HANDLE = int(job)
+            return _JOB_HANDLE
+        except Exception:
+            return None
+
+
+def _assign_to_kill_on_close_job(pid: int) -> None:
+    """Attach a spawned child process to the KILL_ON_JOB_CLOSE Job Object on Windows."""
+    if os.name != "nt":
+        return
+    job = _get_kill_on_close_job()
+    if not job:
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        PROCESS_SET_QUOTA_AND_TERMINATE = 0x0101
+        hproc = kernel32.OpenProcess(PROCESS_SET_QUOTA_AND_TERMINATE, False, int(pid))
+        if hproc:
+            try:
+                kernel32.AssignProcessToJobObject(job, hproc)
+            finally:
+                kernel32.CloseHandle(hproc)
+    except Exception:
+        pass
+
+
+def _kill_listening_port(port: int) -> bool:
+    """Terminate process(es) listening on a local TCP port (used when stopping orphaned services)."""
+    if port <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            ps_cmd = (
+                f"$c = Get-NetTCPConnection -LocalPort {int(port)} -State Listen -ErrorAction SilentlyContinue; "
+                "if ($c) { "
+                "  $c | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { "
+                "    if ($_ -and $_ -gt 0 -and $_ -ne $PID) { taskkill /PID $_ /T /F 2>$null | Out-Null } "
+                "  } "
+                "}"
+            )
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                capture_output=True,
+                timeout=8,
+            )
+        else:
+            res = subprocess.run(
+                ["lsof", "-ti", f"tcp:{int(port)}", "-sTCP:LISTEN"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            pids = [p.strip() for p in (res.stdout or "").splitlines() if p.strip().isdigit()]
+            for pid in pids:
+                subprocess.run(["kill", "-TERM", pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+            time.sleep(0.4)
+            if is_port_open(port):
+                for pid in pids:
+                    subprocess.run(["kill", "-KILL", pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        pass
+
+    for _ in range(8):
+        if not is_port_open(port):
+            return True
+        time.sleep(0.25)
+    return not is_port_open(port)
 
 
 class _ManagedService:
@@ -179,6 +330,11 @@ class _ManagedService:
             if not installed:
                 return {"ok": False, "message": f"{self.spec.name}: {hint}"}
 
+            if self.spec.id in ("gptsovits", "gptsovits_webui"):
+                (Path(self.spec.cwd) / "GPT_SoVITS" / "pretrained_models" / "fast_langdetect").mkdir(
+                    parents=True, exist_ok=True
+                )
+
             env = os.environ.copy()
             env.update(_build_service_env())
             env.update(self.spec.extra_env)
@@ -202,6 +358,7 @@ class _ManagedService:
                 bufsize=1,
                 creationflags=creationflags,
             )
+            _assign_to_kill_on_close_job(self.proc.pid)
             self.started_at = time.time()
             threading.Thread(target=self._read_output, args=(self.proc,), daemon=True).start()
             return {"ok": True, "message": f"已触发启动 {self.spec.name} (:{self.spec.port})"}
@@ -228,12 +385,18 @@ class _ManagedService:
                         pass
                 self.proc = None
                 self._append_log("[stopped by console]")
-                return {"ok": True, "message": f"已停止 {self.spec.name}"}
+                if is_port_open(self.spec.port):
+                    _kill_listening_port(self.spec.port)
+                if not is_port_open(self.spec.port):
+                    return {"ok": True, "message": f"已停止 {self.spec.name}"}
 
             if is_port_open(self.spec.port):
+                if _kill_listening_port(self.spec.port):
+                    self._append_log("[stopped orphaned process by port]")
+                    return {"ok": True, "message": f"已停止 {self.spec.name}"}
                 return {
                     "ok": False,
-                    "message": f"{self.spec.name} 由外部窗口启动，请在对应终端窗口关闭",
+                    "message": f"未能关闭 {self.spec.name} (:{self.spec.port})，请手动关闭对应进程",
                 }
             return {"ok": True, "message": f"{self.spec.name} 未在运行"}
 
@@ -283,7 +446,146 @@ def stop_service(service_id: str) -> dict[str, Any]:
     return svc.stop()
 
 
-def _cleanup_all() -> None:
+def get_gptsovits_dir() -> Path:
+    return Path(_GPTSOVITS_DIR)
+
+
+def get_gptsovits_webui_status() -> dict[str, Any]:
+    return _MANAGED["gptsovits_webui"].status()
+
+
+def start_gptsovits_webui() -> dict[str, Any]:
+    svc = _MANAGED["gptsovits_webui"]
+    installed, hint = svc._check_installed()
+    if not installed:
+        return {"ok": False, "message": hint or "未检测到 GPT-SoVITS 微调台（缺少 engines/GPT-SoVITS/webui.py）"}
+
+    url = f"http://127.0.0.1:{_GPTSOVITS_WEBUI_PORT}"
+    if is_port_open(_GPTSOVITS_WEBUI_PORT):
+        return {"ok": True, "url": url, "status": "running", "message": "GPT-SoVITS 微调台已在运行"}
+
+    # Auto-install missing training-only dependencies into the same TTS Python environment
+    env = os.environ.copy()
+    env.update(_build_service_env())
+    probe = subprocess.run(
+        [_TTS_PYTHON, "-c", "import gradio, pytorch_lightning"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        timeout=20,
+    )
+    if probe.returncode != 0:
+        uv_exe = PROJECT_ROOT / "runtime" / "tools" / ("uv.exe" if os.name == "nt" else "uv")
+        mirror_url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+        if uv_exe.is_file():
+            install_cmd = [
+                str(uv_exe), "pip", "install",
+                "--python", _TTS_PYTHON,
+                "-i", mirror_url,
+                "gradio<5", "pytorch-lightning",
+            ]
+        else:
+            install_cmd = [
+                _TTS_PYTHON, "-m", "pip", "install",
+                "-i", mirror_url,
+                "gradio<5", "pytorch-lightning",
+            ]
+        svc._append_log("[auto-install] Installing missing training deps: gradio<5, pytorch-lightning")
+        inst = subprocess.run(
+            install_cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=300,
+        )
+        if inst.returncode != 0:
+            err = (inst.stderr or inst.stdout or "")[-600:]
+            svc._append_log(f"[auto-install failed] {err}")
+            return {"ok": False, "message": f"自动补装训练依赖失败，请检查网络或查看日志：\n{err}"}
+
+    res = svc.start()
+    if not res.get("ok"):
+        return res
+
+    # Wait briefly so the browser tab opens smoothly when ready
+    ready = False
+    for _ in range(16):
+        if is_port_open(_GPTSOVITS_WEBUI_PORT):
+            ready = True
+            break
+        if svc.proc is not None and svc.proc.poll() is not None:
+            return {"ok": False, "message": "GPT-SoVITS 微调台启动后异常退出，请查看 logs/gptsovits_webui.log"}
+        time.sleep(0.5)
+
+    return {
+        "ok": True,
+        "url": url,
+        "status": "running" if ready else "starting",
+        "message": (
+            f"GPT-SoVITS 微调台已就绪：{url}"
+            if ready
+            else f"GPT-SoVITS 微调台启动中，请稍候刷新页面：{url}"
+        ),
+    }
+
+
+def stop_gptsovits_webui() -> dict[str, Any]:
+    res = _MANAGED["gptsovits_webui"].stop()
+    if not res.get("ok") or is_port_open(_GPTSOVITS_WEBUI_PORT):
+        if os.name == "nt":
+            esc_dir = str(Path(_GPTSOVITS_DIR)).replace("'", "''")
+            ps_cmd = (
+                f"$port = {_GPTSOVITS_WEBUI_PORT}; "
+                "$pids = @(); "
+                "$conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue; "
+                "if ($conns) { $pids += $conns | Select-Object -ExpandProperty OwningProcess }; "
+                f"$dir = [regex]::Escape('{esc_dir}'); "
+                "$procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { "
+                "  $_.CommandLine -and $_.CommandLine -match $dir -and $_.CommandLine -match '(webui\\.py|s1_train\\.py|s2_train\\.py|subfix_webui\\.py)' "
+                "}; "
+                "if ($procs) { $pids += $procs | Select-Object -ExpandProperty ProcessId }; "
+                "$pids = $pids | Where-Object { $_ -and $_ -gt 0 } | Sort-Object -Unique; "
+                "foreach ($p in $pids) { taskkill /PID $p /T /F 2>$null | Out-Null; Write-Output $p }"
+            )
+            try:
+                subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", ps_cmd],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+            except Exception:
+                pass
+        else:
+            try:
+                subprocess.run(
+                    ["pkill", "-f", f"{_GPTSOVITS_DIR}.*webui\\.py"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
+            except Exception:
+                pass
+
+        for _ in range(8):
+            if not is_port_open(_GPTSOVITS_WEBUI_PORT):
+                break
+            time.sleep(0.25)
+
+    if is_port_open(_GPTSOVITS_WEBUI_PORT):
+        return {
+            "ok": False,
+            "message": f"未能关闭 GPT-SoVITS 微调台 (:{_GPTSOVITS_WEBUI_PORT})，请手动关闭对应进程或终端窗口",
+        }
+    return {"ok": True, "message": "已停止 GPT-SoVITS 微调台"}
+
+
+def cleanup_all_services() -> None:
+    """Stop all managed child engine processes cleanly when the main server shuts down."""
     for svc in _MANAGED.values():
         try:
             if svc.proc is not None and svc.proc.poll() is None:
@@ -292,4 +594,26 @@ def _cleanup_all() -> None:
             pass
 
 
-atexit.register(_cleanup_all)
+_cleanup_all = cleanup_all_services
+
+
+def _install_signal_cleanup() -> None:
+    for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is None:
+            continue
+        prev = signal.getsignal(sig)
+        if callable(prev):
+            def _make_handler(prev_fn):
+                def _handler(signum, frame):
+                    cleanup_all_services()
+                    prev_fn(signum, frame)
+                return _handler
+            try:
+                signal.signal(sig, _make_handler(prev))
+            except Exception:
+                pass
+
+
+_install_signal_cleanup()
+atexit.register(cleanup_all_services)

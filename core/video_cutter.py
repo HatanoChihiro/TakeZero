@@ -473,6 +473,21 @@ DENOISE_FILTERS: dict[str, str] = {
 }
 
 
+def _build_atempo_filters(tempo: float) -> list[str]:
+    """Chain FFmpeg atempo filters within [0.5, 2.0] for any positive tempo ratio."""
+    rem = max(0.05, float(tempo))
+    filters: list[str] = []
+    while rem > 2.0:
+        filters.append("atempo=2.0")
+        rem /= 2.0
+    while rem < 0.5:
+        filters.append("atempo=0.5")
+        rem /= 0.5
+    if abs(rem - 1.0) >= 1e-4:
+        filters.append(f"atempo={rem:.6f}")
+    return filters
+
+
 def _cut_single_segment(
     video_path: Path,
     seg_out: Path,
@@ -486,14 +501,20 @@ def _cut_single_segment(
     denoise_level: str = "light",
     dub_wav: Optional[str] = None,
     cpu_threads: int = 0,
+    export_speed: float = 1.0,
 ) -> None:
-    """Two-step fast + accurate seek; supports AI dubbing with automatic video speed-sync."""
+    """Two-step fast + accurate seek; supports AI dubbing with automatic video speed-sync and global export speed."""
     orig_dur = max(0.05, end - start)
+    speed = max(0.5, min(3.0, float(export_speed)))
     fast_seek = max(0.0, start - 2.0)
     accurate_seek = max(0.0, start - fast_seek)
 
     has_dub = bool(dub_wav and Path(dub_wav).is_file())
-    target_dur = max(0.1, get_wav_duration(dub_wav)) if has_dub else orig_dur
+    if has_dub:
+        dub_dur = max(0.1, get_wav_duration(dub_wav))
+        out_dur = max(0.05, dub_dur / speed)
+    else:
+        out_dur = max(0.05, orig_dur / speed)
 
     cmd = [
         resolve_ffmpeg_bin("ffmpeg"),
@@ -508,8 +529,8 @@ def _cut_single_segment(
     if has_dub:
         cmd.extend(["-i", str(dub_wav)])
         # Convert VFR screen recordings to CFR 30fps BEFORE trim so static-screen clips never have 0 frames!
-        raw_ratio = target_dur / orig_dur
-        pts_factor = max(0.5, min(2.0, raw_ratio))
+        raw_ratio = out_dur / orig_dur
+        pts_factor = max(0.25, min(4.0, raw_ratio))
         vf_parts = [
             "fps=30",
             f"trim=start={accurate_seek:.4f}:duration={orig_dur:.4f}",
@@ -517,8 +538,8 @@ def _cut_single_segment(
             f"setpts={pts_factor:.5f}*PTS",
         ]
         scaled_v_dur = orig_dur * pts_factor
-        if target_dur > scaled_v_dur + 0.02:
-            extra_pad = target_dur - scaled_v_dur
+        if out_dur > scaled_v_dur + 0.02:
+            extra_pad = out_dur - scaled_v_dur
             vf_parts.append(f"tpad=stop_mode=clone:stop_duration={extra_pad:.4f}")
         cmd.extend(["-map", "0:v:0", "-map", "1:a:0", "-vf", ",".join(vf_parts), "-r", "30"])
     else:
@@ -528,6 +549,8 @@ def _cut_single_segment(
             f"trim=start={accurate_seek:.4f}:duration={orig_dur:.4f}",
             "setpts=PTS-STARTPTS",
         ]
+        if abs(speed - 1.0) >= 1e-3:
+            vf_parts.append(f"setpts={1.0 / speed:.6f}*PTS")
         cmd.extend(["-vf", ",".join(vf_parts), "-r", "30"])
 
     if use_nvenc:
@@ -572,14 +595,15 @@ def _cut_single_segment(
 
     if has_dub:
         af_chain: list[str] = ["asetpts=PTS-STARTPTS"]
-        fade_s = min(max(0.0, audio_fade_ms / 1000.0), target_dur / 3.0)
+        af_chain.extend(_build_atempo_filters(speed))
+        fade_s = min(max(0.0, audio_fade_ms / 1000.0), out_dur / 3.0)
         if fade_s >= 0.002:
-            fade_out_st = max(0.0, target_dur - fade_s)
+            fade_out_st = max(0.0, out_dur - fade_s)
             af_chain.append(f"afade=t=in:st=0:d={fade_s:.4f}")
             af_chain.append(f"afade=t=out:st={fade_out_st:.4f}:d={fade_s:.4f}")
-        af_chain.append(f"apad=whole_dur={target_dur:.4f}")
+        af_chain.append(f"apad=whole_dur={out_dur:.4f}")
         cmd.extend(["-af", ",".join(af_chain), "-c:a", "aac", "-b:a", "320k", "-ar", "48000"])
-        cmd.extend(["-t", f"{target_dur:.4f}", "-f", "mpegts", str(seg_out)])
+        cmd.extend(["-t", f"{out_dur:.4f}", "-f", "mpegts", str(seg_out)])
     elif include_audio:
         af_chain = [
             f"atrim=start={accurate_seek:.4f}:duration={orig_dur:.4f}",
@@ -596,18 +620,19 @@ def _cut_single_segment(
         denoise_f = DENOISE_FILTERS.get(denoise_level, "")
         if denoise_f:
             af_chain.append(denoise_f)
-        fade_s = min(max(0.0, audio_fade_ms / 1000.0), orig_dur / 3.0)
+        af_chain.extend(_build_atempo_filters(speed))
+        fade_s = min(max(0.0, audio_fade_ms / 1000.0), out_dur / 3.0)
         if fade_s >= 0.002:
-            fade_out_st = max(0.0, orig_dur - fade_s)
+            fade_out_st = max(0.0, out_dur - fade_s)
             af_chain.append(f"afade=t=in:st=0:d={fade_s:.4f}")
             af_chain.append(f"afade=t=out:st={fade_out_st:.4f}:d={fade_s:.4f}")
-        af_chain.append(f"apad=whole_dur={orig_dur:.4f}")
+        af_chain.append(f"apad=whole_dur={out_dur:.4f}")
         cmd.extend(["-af", ",".join(af_chain)])
         cmd.extend(["-c:a", "aac", "-b:a", "320k", "-ar", "48000"])
-        cmd.extend(["-shortest", "-f", "mpegts", str(seg_out)])
+        cmd.extend(["-t", f"{out_dur:.4f}", "-f", "mpegts", str(seg_out)])
     else:
         cmd.append("-an")
-        cmd.extend(["-shortest", "-f", "mpegts", str(seg_out)])
+        cmd.extend(["-t", f"{out_dur:.4f}", "-f", "mpegts", str(seg_out)])
 
     proc = subprocess.run(
         cmd,
@@ -768,6 +793,267 @@ def refine_intervals_with_waveform(
     return refined
 
 
+def _apply_mute_region(arr: np.ndarray, s_idx: int, e_idx: int, fade_samples: int) -> None:
+    """Smoothly fade out, zero, and fade back in a region of stereo int16 PCM."""
+    n = len(arr)
+    s_idx = max(0, min(n, s_idx))
+    e_idx = max(0, min(n, e_idx))
+    if e_idx <= s_idx:
+        return
+    f = min(max(0, fade_samples), (e_idx - s_idx) // 3)
+    if f > 0:
+        fade_out = np.linspace(1.0, 0.0, f, dtype=np.float32)[:, None]
+        fade_in = np.linspace(0.0, 1.0, f, dtype=np.float32)[:, None]
+        arr[s_idx : s_idx + f] = np.clip(
+            arr[s_idx : s_idx + f].astype(np.float32) * fade_out, -32768, 32767
+        ).astype(np.int16)
+        arr[e_idx - f : e_idx] = np.clip(
+            arr[e_idx - f : e_idx].astype(np.float32) * fade_in, -32768, 32767
+        ).astype(np.int16)
+    arr[s_idx + f : e_idx - f] = 0
+
+
+def _subtract_intervals(
+    start: float,
+    end: float,
+    kept_spans: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    """Subtract kept intervals from [start, end] so kept speech is never muted."""
+    cur = [(start, end)]
+    for ks, ke in kept_spans:
+        nxt: list[tuple[float, float]] = []
+        for s, e in cur:
+            if ke <= s or ks >= e:
+                nxt.append((s, e))
+            else:
+                if ks > s:
+                    nxt.append((s, ks))
+                if ke < e:
+                    nxt.append((ke, e))
+        cur = nxt
+        if not cur:
+            break
+    return cur
+
+
+def _export_mute_only(
+    video_path: Path,
+    segments: list[dict[str, Any]],
+    keep_ids: set[int],
+    output_video_path: Path,
+    output_srt_path: Path,
+    duration: float,
+    include_audio: bool,
+    audio_fade_ms: int,
+    normalize_audio: bool,
+    clean_voice: bool,
+    denoise_level: str,
+    dub_map: Optional[dict[int, str]],
+    export_srt: bool,
+    export_edl: bool,
+    low_resource: bool,
+    export_speed: float,
+    progress_cb: Optional[Callable[[float, str], None]],
+) -> tuple[Path, Optional[Path], Optional[Path], float]:
+    """Keep full source video timeline; mute deleted segments and fit AI dubs into original windows."""
+    speed = max(0.5, min(3.0, float(export_speed)))
+    sr = 48000
+    ch = 2
+    total_samples = max(1, int(round(duration * sr)))
+
+    kept = sorted(
+        [s for s in segments if int(s["id"]) in keep_ids],
+        key=lambda s: float(s["start"]),
+    )
+    deleted = sorted(
+        [s for s in segments if int(s["id"]) not in keep_ids],
+        key=lambda s: float(s["start"]),
+    )
+    if not kept:
+        raise ValueError("没有保留任何片段，无法导出视频。")
+
+    TMP_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="tz_mute_", dir=str(TMP_DIR)))
+    ffmpeg_bin = resolve_ffmpeg_bin("ffmpeg")
+    try:
+        if progress_cb:
+            speed_tip = f" × {speed:g}x" if abs(speed - 1.0) >= 1e-3 else ""
+            progress_cb(0.10, f"静音模式导出：正在提取并处理音轨{speed_tip}...")
+
+        if include_audio:
+            base_wav = tmp_dir / "base_48k.wav"
+            dec_cmd = [ffmpeg_bin, "-y", "-v", "error", "-i", str(video_path), "-vn"]
+            af_base: list[str] = []
+            if clean_voice:
+                af_base.extend(
+                    [
+                        "highpass=f=100",
+                        "adeclick",
+                        "deesser=i=0.35:m=0.5:f=0.5:s=o",
+                    ]
+                )
+            denoise_f = DENOISE_FILTERS.get(denoise_level, "")
+            if denoise_f:
+                af_base.append(denoise_f)
+            if af_base:
+                dec_cmd.extend(["-af", ",".join(af_base)])
+            dec_cmd.extend(["-ac", str(ch), "-ar", str(sr), "-c:a", "pcm_s16le", str(base_wav)])
+            proc = subprocess.run(dec_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if proc.returncode != 0:
+                raise RuntimeError(f"FFmpeg 音频提取失败:\n{proc.stderr[-800:]}")
+            with wave.open(str(base_wav), "rb") as wf:
+                raw = wf.readframes(wf.getnframes())
+            decoded = np.frombuffer(raw, dtype=np.int16).reshape(-1, ch)
+            buf = np.zeros((total_samples, ch), dtype=np.int16)
+            copy_n = min(total_samples, len(decoded))
+            buf[:copy_n] = decoded[:copy_n]
+        else:
+            buf = np.zeros((total_samples, ch), dtype=np.int16)
+
+        fade_samples = int(sr * max(0.005, min(0.05, audio_fade_ms / 1000.0)))
+        kept_spans = [(max(0.0, float(s["start"])), min(duration, float(s["end"]))) for s in kept]
+        for d in deleted:
+            ds = max(0.0, float(d["start"]))
+            de = min(duration, float(d["end"]))
+            if de <= ds:
+                continue
+            for sub_s, sub_e in _subtract_intervals(ds, de, kept_spans):
+                if sub_e - sub_s > 0.01:
+                    _apply_mute_region(buf, int(round(sub_s * sr)), int(round(sub_e * sr)), fade_samples)
+
+        dub_lookup = dub_map or {}
+        dub_edge_fade = int(sr * 0.005)
+        dub_count = 0
+        for seg in kept:
+            sid = int(seg["id"])
+            dub_wav = dub_lookup.get(sid)
+            if not (dub_wav and Path(dub_wav).is_file()):
+                continue
+            ss = max(0.0, float(seg["start"]))
+            se = min(duration, float(seg["end"]))
+            win_dur = se - ss
+            if win_dur < 0.05:
+                continue
+            dub_dur = max(0.05, get_wav_duration(dub_wav))
+            fit_wav = tmp_dir / f"dub_{sid}.wav"
+            af_parts: list[str] = []
+            if dub_dur > win_dur + 0.01:
+                af_parts.extend(_build_atempo_filters(dub_dur / win_dur))
+            af_parts.append(f"atrim=duration={win_dur:.4f}")
+            af_parts.append("asetpts=PTS-STARTPTS")
+            fit_cmd = [
+                ffmpeg_bin, "-y", "-v", "error", "-i", str(dub_wav),
+                "-af", ",".join(af_parts),
+                "-ac", str(ch), "-ar", str(sr), "-c:a", "pcm_s16le",
+                str(fit_wav),
+            ]
+            fproc = subprocess.run(fit_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if fproc.returncode != 0:
+                raise RuntimeError(f"FFmpeg 补录音频适配失败 (#{sid}):\n{fproc.stderr[-800:]}")
+            with wave.open(str(fit_wav), "rb") as wf:
+                dub_raw = wf.readframes(wf.getnframes())
+            dub_arr = np.frombuffer(dub_raw, dtype=np.int16).reshape(-1, ch).copy()
+
+            ss_idx = max(0, min(total_samples, int(round(ss * sr))))
+            se_idx = max(ss_idx, min(total_samples, int(round(se * sr))))
+            max_len = se_idx - ss_idx
+            if len(dub_arr) > max_len:
+                dub_arr = dub_arr[:max_len]
+            _apply_mute_region(buf, ss_idx, se_idx, fade_samples)
+            ef = min(dub_edge_fade, len(dub_arr) // 3)
+            if ef > 0:
+                fin = np.linspace(0.0, 1.0, ef, dtype=np.float32)[:, None]
+                fout = np.linspace(1.0, 0.0, ef, dtype=np.float32)[:, None]
+                dub_arr[:ef] = np.clip(dub_arr[:ef].astype(np.float32) * fin, -32768, 32767).astype(np.int16)
+                dub_arr[-ef:] = np.clip(dub_arr[-ef:].astype(np.float32) * fout, -32768, 32767).astype(np.int16)
+            buf[ss_idx : ss_idx + len(dub_arr)] = dub_arr
+            dub_count += 1
+
+        mute_wav_path = tmp_dir / "mute_audio.wav"
+        with wave.open(str(mute_wav_path), "wb") as wf:
+            wf.setnchannels(ch)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(buf.tobytes())
+
+        use_speed = abs(speed - 1.0) >= 1e-3
+        use_nvenc = detect_nvenc()
+        use_vt = (not use_nvenc) and detect_videotoolbox()
+        if progress_cb:
+            mode_desc = "视频无损直出 (-c:v copy)" if not use_speed else f"视频 {speed:g}x 倍速重编码"
+            dub_desc = f"，已适配 {dub_count} 句补录" if dub_count else ""
+            progress_cb(0.55, f"正在封装静音成片（{mode_desc}{dub_desc}）...")
+
+        mux_cmd = [
+            ffmpeg_bin, "-y", "-v", "error",
+            "-i", str(video_path),
+            "-i", str(mute_wav_path),
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+        ]
+        if not use_speed:
+            mux_cmd.extend(["-c:v", "copy"])
+        else:
+            mux_cmd.extend(["-vf", f"setpts={1.0 / speed:.6f}*PTS"])
+            if use_nvenc:
+                mux_cmd.extend(["-c:v", "h264_nvenc", "-preset", "p1", "-cq", "20", "-pix_fmt", "yuv420p"])
+            elif use_vt:
+                mux_cmd.extend(["-c:v", "h264_videotoolbox", "-q:v", "65", "-pix_fmt", "yuv420p"])
+            else:
+                mux_cmd.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"])
+                if low_resource:
+                    mux_cmd.extend(["-threads", str(max(2, (os.cpu_count() or 4) // 2))])
+
+        af_out = _build_atempo_filters(speed)
+        if normalize_audio:
+            af_out.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+        if af_out:
+            mux_cmd.extend(["-af", ",".join(af_out)])
+        mux_cmd.extend(["-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(output_video_path)])
+
+        mproc = subprocess.run(mux_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if mproc.returncode != 0:
+            raise RuntimeError(f"FFmpeg 静音成片封装失败:\n{mproc.stderr[-1000:]}")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    final_dur = get_video_duration(output_video_path) or (duration / speed)
+    scale = (final_dur / duration) if duration > 0 else (1.0 / speed)
+    final_srt_path: Optional[Path] = None
+    final_edl_path: Optional[Path] = None
+    if export_srt or export_edl:
+        if progress_cb:
+            progress_cb(0.95, "正在生成同步字幕 / 工程文件...")
+        if export_srt:
+            srt_intervals = [
+                {
+                    "orig_start": 0.0,
+                    "orig_end": duration,
+                    "new_start": 0.0,
+                    "new_end": final_dur,
+                    "segments": kept,
+                }
+            ]
+            final_srt_path = generate_srt(srt_intervals, output_srt_path)
+        if export_edl:
+            edl_intervals = [
+                {
+                    "orig_start": float(seg["start"]),
+                    "orig_end": float(seg["end"]),
+                    "new_start": float(seg["start"]) * scale,
+                    "new_end": float(seg["end"]) * scale,
+                    "segments": [seg],
+                }
+                for seg in kept
+            ]
+            final_edl_path = generate_edl(edl_intervals, video_path.name, output_srt_path.with_suffix(".edl"))
+
+    if progress_cb:
+        progress_cb(1.0, f"导出完成！成片时长 {final_dur:.1f}s")
+
+    return output_video_path, final_srt_path, final_edl_path, final_dur
+
+
 def cut_and_export(
     video_path: str | Path,
     segments: list[dict[str, Any]],
@@ -786,13 +1072,13 @@ def cut_and_export(
     export_srt: bool = True,
     export_edl: bool = False,
     low_resource: bool = False,
+    mute_deleted_only: bool = False,
+    export_speed: float = 1.0,
     progress_cb: Optional[Callable[[float, str], None]] = None,
 ) -> tuple[Path, Optional[Path], Optional[Path], float]:
     """
     Execute fast-seek per-segment cutting + concat demuxer merge + synced SRT export.
-
-    Returns:
-        (output_video_path, output_srt_path, final_duration_seconds)
+    When mute_deleted_only=True, keeps the original video timeline and mutes deleted segments.
     """
     ok, msg = check_ffmpeg()
     if not ok:
@@ -803,7 +1089,31 @@ def cut_and_export(
     output_srt_path = Path(output_srt_path)
     output_video_path.parent.mkdir(parents=True, exist_ok=True)
 
+    speed = max(0.5, min(3.0, float(export_speed)))
     duration = get_video_duration(video_path)
+    include_audio = has_audio_stream(video_path)
+
+    if mute_deleted_only:
+        return _export_mute_only(
+            video_path=video_path,
+            segments=segments,
+            keep_ids=keep_ids,
+            output_video_path=output_video_path,
+            output_srt_path=output_srt_path,
+            duration=duration,
+            include_audio=include_audio,
+            audio_fade_ms=audio_fade_ms,
+            normalize_audio=normalize_audio,
+            clean_voice=clean_voice,
+            denoise_level=denoise_level,
+            dub_map=dub_map,
+            export_srt=export_srt,
+            export_edl=export_edl,
+            low_resource=low_resource,
+            export_speed=speed,
+            progress_cb=progress_cb,
+        )
+
     intervals = build_keep_intervals(
         segments=segments,
         keep_ids=keep_ids,
@@ -817,8 +1127,7 @@ def cut_and_export(
     if not intervals:
         raise ValueError("没有保留任何片段，无法导出视频。")
 
-    target_duration = intervals[-1]["new_end"]
-    include_audio = has_audio_stream(video_path)
+    target_duration = intervals[-1]["new_end"] / speed
     use_nvenc = detect_nvenc()
     use_vt = (not use_nvenc) and detect_videotoolbox()
     encoder_label = (
@@ -831,9 +1140,10 @@ def cut_and_export(
     tmp_dir = Path(tempfile.mkdtemp(prefix="tz_segs_", dir=str(TMP_DIR)))
     total_clips = len(intervals)
     if progress_cb:
+        speed_label = f"，倍速 {speed:g}x" if abs(speed - 1.0) >= 1e-3 else ""
         progress_cb(
             0.05,
-            f"开始极速切片（共 {total_clips} 段，预计成片 {target_duration:.1f}s，编码器: {encoder_label}）...",
+            f"开始极速切片（共 {total_clips} 段，预计成片 {target_duration:.1f}s{speed_label}，编码器: {encoder_label}）...",
         )
 
     if low_resource and not use_nvenc and not use_vt:
@@ -861,6 +1171,7 @@ def cut_and_export(
                     denoise_level,
                     iv.get("dub_wav"),
                     cpu_threads,
+                    speed,
                 ): idx
                 for idx, iv in enumerate(intervals, start=1)
             }
