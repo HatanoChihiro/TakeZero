@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -85,6 +87,10 @@ def has_audio_stream(video_path: str | Path) -> bool:
         str(video_path),
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        err = (result.stderr or "").strip()
+        detail = err if err else "ffprobe 执行异常或缺少依赖（请检查 runtime/ffmpeg/bin/ffprobe.exe 是否完整）"
+        raise RuntimeError(f"ffprobe 检测音轨失败 (退出码 {result.returncode}): {detail}")
     return bool(result.stdout.strip())
 
 
@@ -372,7 +378,8 @@ def _transcribe_with_paraformer(
                 ts_start = offset_sec + float(timestamps[ti])
                 if ti + 1 < len(timestamps):
                     ts_end = offset_sec + float(timestamps[ti + 1])
-                    ts_end = min(ts_end, ts_start + 0.6)
+                    max_tok_dur = 0.35 if len(tok_str) == 1 else 0.6
+                    ts_end = min(ts_end, ts_start + max_tok_dur)
                 else:
                     ts_end = min(offset_sec + chunk_dur, ts_start + 0.25)
             else:
@@ -407,7 +414,17 @@ def _transcribe_with_funasr_hotword(
     hotwords: str = "",
     progress_cb: Optional[Callable[[float, str], None]] = None,
 ) -> list[dict[str, Any]]:
-    """Run PyTorch CUDA FunASR (Paraformer-zh + VAD + ct-punc + native hotwords) via portable Python."""
+    """Run PyTorch CUDA FunASR (SeACo-Paraformer + VAD + ct-punc + native hotwords), cached in-process when available."""
+    if importlib.util.find_spec("funasr") is not None and importlib.util.find_spec("torch") is not None:
+        if progress_cb:
+            progress_cb(0.20, "正在调用 FunASR (SeACo-Paraformer + 原生热词 + ct-punc)...")
+        from core.funasr_worker import run_funasr_transcribe
+
+        words = run_funasr_transcribe(wav_path, hotwords or "", progress_cb=progress_cb)
+        if progress_cb:
+            progress_cb(0.95, f"FunASR 听写完成，共识别 {len(words)} 个词元")
+        return words
+
     tts_python = resolve_python_exe(("TTS_ENV_PYTHON", "TTS_PYTHON"))
     if not tts_python.is_file():
         raise FileNotFoundError(f"未找到 PyTorch 环境：{tts_python}")
@@ -415,7 +432,7 @@ def _transcribe_with_funasr_hotword(
     worker_script = Path(__file__).resolve().parent / "funasr_worker.py"
     out_json = wav_path.with_suffix(".funasr.json")
     if progress_cb:
-        progress_cb(0.20, "正在调用 GPU FunASR (Paraformer-zh + 原生热词 + ct-punc)...")
+        progress_cb(0.20, "正在调用 FunASR (SeACo-Paraformer + 原生热词 + ct-punc)...")
 
     sub_env = os.environ.copy()
     sub_env.update(build_cache_env())
@@ -575,8 +592,13 @@ def transcribe_video(
     duration = get_video_duration(video_path)
     file_hash = compute_file_hash(video_path)
     lang_key = language or "auto"
-    cache_ver = "v4" if model_size == "funasr-hotword" else "v2"
-    cache_name = f"{file_hash}_{model_size}_{lang_key}_{cache_ver}.json"
+    cache_ver = "v5" if model_size == "funasr-hotword" else "v2"
+    hw_suffix = ""
+    if model_size != "paraformer-zh" and (hotwords or "").strip():
+        hw_norm = " ".join(tok.strip() for tok in re.split(r"[\r\n,，、;；]+", hotwords.strip()) if tok.strip())
+        if hw_norm:
+            hw_suffix = "_hw" + hashlib.md5(hw_norm.encode("utf-8")).hexdigest()[:8]
+    cache_name = f"{file_hash}_{model_size}_{lang_key}_{cache_ver}{hw_suffix}.json"
     cache_file = cache_path / cache_name
     legacy_cache_file = LEGACY_CACHE_DIR / cache_name
     if not cache_file.exists() and legacy_cache_file.is_file():

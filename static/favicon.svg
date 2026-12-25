@@ -1,13 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
   <defs>
-    <linearGradient id="tz-grad" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4f46e5"/>
-      <stop offset="100%" stop-color="#7c3aed"/>
+    <linearGradient id="tz-obsidian" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E222B"/>
+      <stop offset="100%" stop-color="#0D0F14"/>
     </linearGradient>
   </defs>
-  <rect width="32" height="32" rx="8" fill="url(#tz-grad)"/>
-  <!-- Crisp geometric '0' with diagonal cut-through slash (TakeZero) -->
-  <rect x="8.5" y="7" width="15" height="18" rx="7.5" stroke="#ffffff" stroke-width="2.8"/>
-  <path d="M11 22.5L21 9.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
-  <circle cx="24" cy="24" r="2.2" fill="#34d399"/>
+  <rect width="32" height="32" rx="7.5" fill="url(#tz-obsidian)"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+  <!-- Sliced geometric '0' (Option A: Obsidian Minimalist) -->
+  <path d="M10.09 20.29 A7.3 7.3 0 0 1 20.29 10.09" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M21.91 11.71 A7.3 7.3 0 0 1 11.71 21.91" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round"/>
+  <line x1="10.8" y1="21.2" x2="21.2" y2="10.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
 </svg>

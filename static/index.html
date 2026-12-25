@@ -1016,6 +1016,11 @@
           </div>
           <div class="inline-hint" id="ttsEngineWarn" style="display:none;margin-bottom:8px;"></div>
           <div class="field">
+            <label class="checkbox-inline" style="font-weight:500;">
+              <input type="checkbox" id="autoStartTts" checked /><span data-i18n="autoStartTtsLabel">随主界面自动后台启动本地引擎（≥8GB 显存生效，首次补录免等待）</span>
+            </label>
+          </div>
+          <div class="field">
             <label data-i18n="ttsRefAudioLabel">参考干声</label>
             <div class="row">
               <input type="text" id="ttsRefAudio" data-i18n-placeholder="ttsRefAudioPlaceholder" placeholder="WAV 路径或截取当前句" style="flex:3" />
@@ -1288,7 +1293,7 @@
     const PERSIST_IDS = [
       "whisperModel", "language", "intensity", "hotwords", "outputDir",
       "callMode", "providerPreset", "baseUrl", "llmModel", "cliPreset", "cliModel", "cliEffort", "cliCommand",
-      "ttsBackend", "ttsBaseUrl", "ttsRefAudio", "ttsRefText", "gptExpName", "gptWeightSelect", "sovitsWeightSelect",
+      "ttsBackend", "autoStartTts", "ttsBaseUrl", "ttsRefAudio", "ttsRefText", "gptExpName", "gptWeightSelect", "sovitsWeightSelect",
       "minPause", "maxInnerPause", "padding", "audioFadeMs", "exportSrt", "exportEdl", "muteDeletedOnly", "exportSpeed", "keepDemoPauses", "lowResourceExport",
       "enableVoicePost", "denoiseLevel", "cleanVoice", "normalizeAudio",
       "skipDeletedToggle", "playDubToggle", "playSelectedOnlyToggle"
@@ -1306,6 +1311,8 @@
       providerPresets: {},
       cliPresets: {},
       activeSegId: null,
+      dubPlayingSegId: null,
+      lastAutoDubSegId: null,
       playStopAt: null,
       playLockSegId: null,
       hasEnvKey: false,
@@ -1352,15 +1359,17 @@
 
     function switchToVideoMedia() {
       dubAudio.pause();
+      state.dubPlayingSegId = null;
       activeMediaMode = "video";
       const badge = $("playerModeBadge");
       if (badge) badge.classList.remove("show");
       syncPlayerBar();
     }
 
-    function playDubAudio(url, autoPlay = true) {
+    function playDubAudio(url, autoPlay = true, segId = null) {
       player.pause();
       activeMediaMode = "dub";
+      state.dubPlayingSegId = segId;
       const badge = $("playerModeBadge");
       if (badge) badge.classList.add("show");
       dubAudio.muted = player.muted;
@@ -2419,6 +2428,7 @@
         ? media.duration
         : (activeMediaMode === "video" ? (state.duration || 0) : 0);
       if (dur > 0) {
+        if (activeMediaMode === "video") state.lastAutoDubSegId = null;
         media.currentTime = (Number($("playerSeek").value) / 1000) * dur;
         syncPlayerBar();
       }
@@ -2447,6 +2457,45 @@
     });
     dubAudio.addEventListener("timeupdate", () => {
       if (activeMediaMode === "dub") syncPlayerBar();
+    });
+    dubAudio.addEventListener("ended", () => {
+      if (activeMediaMode === "dub" && state.dubPlayingSegId !== null && !$("playSelectedOnlyToggle").checked) {
+        const finishedId = state.dubPlayingSegId;
+        state.dubPlayingSegId = null;
+        const finishedSeg = state.segments.find(s => s.id === finishedId);
+        if (finishedSeg) {
+          state.lastAutoDubSegId = finishedSeg.id;
+          if ($("skipDeletedToggle").checked) {
+            const nextKept = state.segments.find(
+              s => s.start >= finishedSeg.end - 0.02 && s.id !== finishedSeg.id && !state.deleteIds.has(s.id)
+            );
+            if (nextKept) {
+              if (state.activeSegId !== null) {
+                const prevEl = document.querySelector(`.seg[data-id="${state.activeSegId}"]`);
+                if (prevEl) prevEl.classList.remove("active");
+              }
+              state.activeSegId = nextKept.id;
+              const nextEl = document.querySelector(`.seg[data-id="${nextKept.id}"]`);
+              if (nextEl) nextEl.classList.add("active");
+              player.currentTime = nextKept.start + 0.01;
+              const nextDub = state.dubMap[String(nextKept.id)];
+              if ($("playDubToggle").checked && nextDub) {
+                state.lastAutoDubSegId = nextKept.id;
+                playDubAudio("/api/tts/audio?path=" + encodeURIComponent(nextDub) + "&t=" + Date.now(), true, nextKept.id);
+              } else {
+                switchToVideoMedia();
+                player.play().catch(() => {});
+              }
+            } else {
+              switchToVideoMedia();
+            }
+          } else {
+            player.currentTime = Math.min(state.duration || finishedSeg.end, finishedSeg.end + 0.02);
+            switchToVideoMedia();
+            player.play().catch(() => {});
+          }
+        }
+      }
     });
 
     player.addEventListener("play", () => {
@@ -2499,6 +2548,9 @@
       }
 
       const activeId = cur ? cur.id : null;
+      if (activeId !== state.lastAutoDubSegId) {
+        state.lastAutoDubSegId = null;
+      }
       if (activeId !== state.activeSegId) {
         if (state.activeSegId !== null) {
           const prevEl = document.querySelector(`.seg[data-id="${state.activeSegId}"]`);
@@ -2509,6 +2561,19 @@
           const el = document.querySelector(`.seg[data-id="${activeId}"]`);
           if (el) el.classList.add("active");
         }
+      }
+
+      if (
+        cur &&
+        !state.deleteIds.has(cur.id) &&
+        !player.paused &&
+        $("playDubToggle").checked &&
+        state.dubMap[String(cur.id)] &&
+        cur.id !== state.lastAutoDubSegId
+      ) {
+        state.lastAutoDubSegId = cur.id;
+        playDubAudio("/api/tts/audio?path=" + encodeURIComponent(state.dubMap[String(cur.id)]) + "&t=" + Date.now(), true, cur.id);
+        return;
       }
     });
 
@@ -2532,6 +2597,15 @@
       return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
+    function renderSegTextHtml(seg) {
+      const text = String(seg.text || "");
+      const words = Array.isArray(seg.words) && seg.words.length ? seg.words : null;
+      if (words && words.map(w => String(w.word || "")).join("").trim() === text.trim()) {
+        return words.map((w, wi) => `<span class="seg-w" data-widx="${wi}">${escapeHtml(String(w.word || ""))}</span>`).join("");
+      }
+      return escapeHtml(text);
+    }
+
     function renderTranscript() {
       const box = $("transcriptBox");
       if (!state.segments.length) {
@@ -2550,7 +2624,7 @@
           : "";
         return `<span class="seg ${isDel ? "deleted" : ""} ${state.activeSegId === s.id ? "active" : ""}" data-id="${s.id}">` +
           `<span class="seg-ts">#${s.id} ${fmtTs(s.start)}</span>` +
-          `<span class="seg-text">${escapeHtml(s.text)}</span>${reason}${fixed}${dubbed}` +
+          `<span class="seg-text">${renderSegTextHtml(s)}</span>${reason}${fixed}${dubbed}` +
           `</span>`;
       }).join(" ");
       updateStats();
@@ -2566,37 +2640,113 @@
       pendingWordCut = null;
     }
 
-    function splitAndDeleteRange(segId, charStart, charEnd) {
+    function extractSelectionCut(sel) {
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+      const range = sel.getRangeAt(0);
+      const getEl = (node) => (node && node.nodeType === 3 ? node.parentElement : node);
+      const startSpan = getEl(range.startContainer)?.closest(".seg-text");
+      const endSpan = getEl(range.endContainer)?.closest(".seg-text");
+      if (!startSpan || startSpan !== endSpan) return null;
+      const segEl = startSpan.closest(".seg");
+      if (!segEl) return null;
+
+      const preStart = document.createRange();
+      preStart.setStart(startSpan, 0);
+      preStart.setEnd(range.startContainer, range.startOffset);
+      const preEnd = document.createRange();
+      preEnd.setStart(startSpan, 0);
+      preEnd.setEnd(range.endContainer, range.endOffset);
+      const offA = preStart.toString().length;
+      const offB = preEnd.toString().length;
+      const c0 = Math.min(offA, offB);
+      const c1 = Math.max(offA, offB);
+      if (c1 <= c0) return null;
+
+      let wStart = null;
+      let wEnd = null;
+      const wordSpans = startSpan.querySelectorAll(".seg-w[data-widx]");
+      if (wordSpans.length > 0) {
+        const hitIndices = [];
+        for (const el of wordSpans) {
+          if (!range.intersectsNode(el)) continue;
+          const tLen = (el.textContent || "").length;
+          if (range.endContainer === el.firstChild && range.endOffset === 0) continue;
+          if (range.startContainer === el.firstChild && range.startOffset >= tLen) continue;
+          const idx = Number(el.dataset.widx);
+          if (Number.isInteger(idx) && idx >= 0) hitIndices.push(idx);
+        }
+        if (hitIndices.length > 0) {
+          wStart = Math.min(...hitIndices);
+          wEnd = Math.max(...hitIndices) + 1;
+        }
+      }
+
+      return { segId: Number(segEl.dataset.id), c0, c1, wStart, wEnd, range };
+    }
+
+    function splitAndDeleteRange(segId, charStart, charEnd, wStart = null, wEnd = null) {
       const idx = state.segments.findIndex(s => s.id === segId);
       if (idx === -1) return;
       const seg = state.segments[idx];
       const text = seg.text || "";
+      const words = Array.isArray(seg.words) && seg.words.length ? seg.words : null;
+      if (words) {
+        let ws = wStart;
+        let we = wEnd;
+        if (ws === null || we === null || we <= ws || we > words.length) {
+          let cursor = 0;
+          ws = null;
+          we = null;
+          for (let i = 0; i < words.length; i++) {
+            const wl = String(words[i].word || "").length;
+            if (cursor + wl > charStart && cursor < charEnd) {
+              if (ws === null) ws = i;
+              we = i + 1;
+            }
+            cursor += wl;
+          }
+        }
+        if (ws !== null && we !== null && we > ws) {
+          if (ws === 0 && we === words.length) {
+            state.deleteIds.add(segId);
+            renderTranscript();
+            return;
+          }
+          const maxId = state.segments.reduce((m, s) => Math.max(m, s.id), 0);
+          let nextId = maxId + 1;
+          const newParts = [];
+          const wasDeleted = state.deleteIds.has(segId);
+          state.deleteIds.delete(segId);
+          const makePart = (partWords, isCut) => {
+            const id = nextId++;
+            const pText = partWords.map(w => String(w.word || "")).join("").trim();
+            const pStart = Number(Number(partWords[0].start).toFixed(3));
+            const pEnd = Number(Number(partWords[partWords.length - 1].end).toFixed(3));
+            newParts.push({ id, start: pStart, end: pEnd, text: pText, words: partWords });
+            if (isCut ? !wasDeleted : wasDeleted) {
+              state.deleteIds.add(id);
+              if (isCut) state.reasons[String(id)] = "手动删词";
+            }
+          };
+          if (ws > 0) makePart(words.slice(0, ws), false);
+          makePart(words.slice(ws, we), true);
+          if (we < words.length) makePart(words.slice(we), false);
+          state.segments.splice(idx, 1, ...newParts);
+          renderTranscript();
+          return;
+        }
+      }
+
       if (charStart < 0 || charEnd <= charStart || charEnd > text.length) return;
       if (charStart === 0 && charEnd === text.length) {
         state.deleteIds.add(segId);
         renderTranscript();
         return;
       }
-      const words = Array.isArray(seg.words) && seg.words.length ? seg.words : null;
-      const sliceWords = (c0, c1) => {
-        if (!words) {
-          const r0 = c0 / Math.max(1, text.length), r1 = c1 / Math.max(1, text.length);
-          const dur = Math.max(0.05, seg.end - seg.start);
-          return { start: seg.start + dur * r0, end: seg.start + dur * r1, words: [] };
-        }
-        let cursor = 0;
-        const picked = [];
-        for (const w of words) {
-          const wl = String(w.word || "").length;
-          if (cursor + wl > c0 && cursor < c1) picked.push(w);
-          cursor += wl;
-        }
-        if (!picked.length) {
-          const r0 = c0 / Math.max(1, text.length), r1 = c1 / Math.max(1, text.length);
-          const dur = Math.max(0.05, seg.end - seg.start);
-          return { start: seg.start + dur * r0, end: seg.start + dur * r1, words: [] };
-        }
-        return { start: picked[0].start, end: picked[picked.length - 1].end, words: picked };
+      const sliceProp = (c0, c1) => {
+        const r0 = c0 / Math.max(1, text.length), r1 = c1 / Math.max(1, text.length);
+        const dur = Math.max(0.05, seg.end - seg.start);
+        return { start: seg.start + dur * r0, end: seg.start + dur * r1, words: [] };
       };
       const maxId = state.segments.reduce((m, s) => Math.max(m, s.id), 0);
       let nextId = maxId + 1;
@@ -2605,24 +2755,24 @@
       state.deleteIds.delete(segId);
 
       if (charStart > 0) {
-        const info = sliceWords(0, charStart);
+        const info = sliceProp(0, charStart);
         const id = nextId++;
-        newParts.push({ id, start: Number(info.start.toFixed(3)), end: Number(info.end.toFixed(3)), text: text.slice(0, charStart), words: info.words });
+        newParts.push({ id, start: Number(info.start.toFixed(3)), end: Number(info.end.toFixed(3)), text: text.slice(0, charStart), words: [] });
         if (wasDeleted) state.deleteIds.add(id);
       }
       {
-        const info = sliceWords(charStart, charEnd);
+        const info = sliceProp(charStart, charEnd);
         const id = nextId++;
-        newParts.push({ id, start: Number(info.start.toFixed(3)), end: Number(info.end.toFixed(3)), text: text.slice(charStart, charEnd), words: info.words });
+        newParts.push({ id, start: Number(info.start.toFixed(3)), end: Number(info.end.toFixed(3)), text: text.slice(charStart, charEnd), words: [] });
         if (!wasDeleted) {
           state.deleteIds.add(id);
           state.reasons[String(id)] = "手动删词";
         }
       }
       if (charEnd < text.length) {
-        const info = sliceWords(charEnd, text.length);
+        const info = sliceProp(charEnd, text.length);
         const id = nextId++;
-        newParts.push({ id, start: Number(info.start.toFixed(3)), end: Number(info.end.toFixed(3)), text: text.slice(charEnd), words: info.words });
+        newParts.push({ id, start: Number(info.start.toFixed(3)), end: Number(info.end.toFixed(3)), text: text.slice(charEnd), words: [] });
         if (wasDeleted) state.deleteIds.add(id);
       }
       state.segments.splice(idx, 1, ...newParts);
@@ -2630,19 +2780,10 @@
     }
 
     tBox.addEventListener("mouseup", () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) { hideSelToolbar(); return; }
-      const range = sel.getRangeAt(0);
-      const startSpan = range.startContainer.parentElement?.closest(".seg-text");
-      const endSpan = range.endContainer.parentElement?.closest(".seg-text");
-      if (!startSpan || startSpan !== endSpan) { hideSelToolbar(); return; }
-      const segEl = startSpan.closest(".seg");
-      if (!segEl) { hideSelToolbar(); return; }
-      const c0 = Math.min(range.startOffset, range.endOffset);
-      const c1 = Math.max(range.startOffset, range.endOffset);
-      if (c1 <= c0) { hideSelToolbar(); return; }
-      pendingWordCut = { segId: Number(segEl.dataset.id), c0, c1 };
-      const rect = range.getBoundingClientRect();
+      const cut = extractSelectionCut(window.getSelection());
+      if (!cut) { hideSelToolbar(); return; }
+      pendingWordCut = { segId: cut.segId, c0: cut.c0, c1: cut.c1, wStart: cut.wStart, wEnd: cut.wEnd };
+      const rect = cut.range.getBoundingClientRect();
       selToolbar.style.left = Math.max(12, rect.left + rect.width / 2 - 48) + "px";
       selToolbar.style.top = Math.max(12, rect.top - 40) + "px";
       selToolbar.classList.add("show");
@@ -2651,10 +2792,10 @@
     $("deleteSelWordsBtn").addEventListener("mousedown", (e) => {
       e.preventDefault();
       if (pendingWordCut) {
-        const { segId, c0, c1 } = pendingWordCut;
+        const { segId, c0, c1, wStart, wEnd } = pendingWordCut;
         window.getSelection()?.removeAllRanges();
         hideSelToolbar();
-        splitAndDeleteRange(segId, c0, c1);
+        splitAndDeleteRange(segId, c0, c1, wStart, wEnd);
       }
     });
 
@@ -2682,8 +2823,10 @@
       player.currentTime = seg.start;
       const dubPath = state.dubMap[String(id)];
       if (dubPath && $("playDubToggle").checked) {
-        playDubAudio("/api/tts/audio?path=" + encodeURIComponent(dubPath) + "&t=" + Date.now(), true);
+        state.lastAutoDubSegId = id;
+        playDubAudio("/api/tts/audio?path=" + encodeURIComponent(dubPath) + "&t=" + Date.now(), true, id);
       } else {
+        state.lastAutoDubSegId = null;
         switchToVideoMedia();
         player.play().catch(() => {});
       }
@@ -2691,22 +2834,13 @@
 
     tBox.addEventListener("contextmenu", (e) => {
       const sel = window.getSelection();
-      if (sel && !sel.isCollapsed) {
-        const range = sel.getRangeAt(0);
-        const startSpan = range.startContainer.parentElement?.closest(".seg-text");
-        const endSpan = range.endContainer.parentElement?.closest(".seg-text");
-        if (startSpan && startSpan === endSpan) {
-          const selSegEl = startSpan.closest(".seg");
-          const c0 = Math.min(range.startOffset, range.endOffset);
-          const c1 = Math.max(range.startOffset, range.endOffset);
-          if (selSegEl && c1 > c0) {
-            e.preventDefault();
-            sel.removeAllRanges();
-            hideSelToolbar();
-            splitAndDeleteRange(Number(selSegEl.dataset.id), c0, c1);
-            return;
-          }
-        }
+      const cut = extractSelectionCut(sel);
+      if (cut) {
+        e.preventDefault();
+        sel.removeAllRanges();
+        hideSelToolbar();
+        splitAndDeleteRange(cut.segId, cut.c0, cut.c1, cut.wStart, cut.wEnd);
+        return;
       }
       const segEl = e.target.closest(".seg");
       if (!segEl) return;
@@ -2740,6 +2874,20 @@
         const val = input.value.trim();
         if (val && val !== seg.text) {
           if (!seg.orig_text) seg.orig_text = seg.text;
+          if (Array.isArray(seg.words) && seg.words.length > 0) {
+            const oldJoined = seg.words.map(w => String(w.word || "")).join("");
+            if (val.length === oldJoined.length) {
+              let pos = 0;
+              seg.words = seg.words.map(w => {
+                const wl = String(w.word || "").length;
+                const nw = val.slice(pos, pos + wl);
+                pos += wl;
+                return { ...w, word: nw };
+              });
+            } else {
+              seg.words = [];
+            }
+          }
           seg.text = val;
           seg.corrected = true;
         }

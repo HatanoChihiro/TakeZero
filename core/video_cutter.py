@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -468,9 +471,102 @@ def generate_edl(
 
 DENOISE_FILTERS: dict[str, str] = {
     "off": "",
-    "light": "afftdn=nf=-25",
-    "medium": "afftdn=nf=-18",
+    "light": "afftdn=nr=10:nf=-40:tn=1",
+    "medium": "afftdn=nr=16:nf=-32:tn=1",
 }
+
+CLEAN_VOICE_FILTERS: list[str] = [
+    "highpass=f=80",
+    "adeclick",
+    "deesser=i=0.25:m=0.4:f=0.5:s=o",
+]
+
+
+def _measure_loudnorm_stats(
+    input_args: list[str],
+    pre_filters: Optional[list[str]] = None,
+    target_i: float = -16.0,
+    target_tp: float = -1.5,
+    target_lra: float = 11.0,
+) -> Optional[dict[str, float]]:
+    """Run FFmpeg loudnorm pass-1 scan to measure global EBU R128 stats without dynamic pumping."""
+    af_parts = list(pre_filters or [])
+    af_parts.append(f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:print_format=json")
+    cmd = [
+        resolve_ffmpeg_bin("ffmpeg"),
+        "-hide_banner",
+        "-nostats",
+        *input_args,
+        "-vn",
+        "-af",
+        ",".join(af_parts),
+        "-f",
+        "null",
+        "-",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        return None
+    matches = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", proc.stderr, flags=re.DOTALL)
+    if not matches:
+        return None
+    try:
+        raw = json.loads(matches[-1])
+        stats = {
+            "input_i": float(raw["input_i"]),
+            "input_tp": float(raw["input_tp"]),
+            "input_lra": float(raw["input_lra"]),
+            "input_thresh": float(raw["input_thresh"]),
+            "target_offset": float(raw["target_offset"]),
+        }
+        if any(not math.isfinite(v) for v in stats.values()):
+            return None
+        if stats["input_i"] <= -65.0:
+            return None
+        return stats
+    except Exception:
+        return None
+
+
+def _build_linear_loudnorm_filter(
+    input_args: list[str],
+    pre_filters: Optional[list[str]] = None,
+    target_i: float = -16.0,
+    target_tp: float = -1.5,
+    target_lra: float = 11.0,
+) -> Optional[str]:
+    """Build two-pass linear loudnorm filter so pauses/breaths never pump background noise."""
+    stats = _measure_loudnorm_stats(
+        input_args=input_args,
+        pre_filters=pre_filters,
+        target_i=target_i,
+        target_tp=target_tp,
+        target_lra=target_lra,
+    )
+    if not stats:
+        return None
+    return (
+        f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
+        f":measured_I={stats['input_i']:.2f}"
+        f":measured_TP={stats['input_tp']:.2f}"
+        f":measured_LRA={stats['input_lra']:.2f}"
+        f":measured_thresh={stats['input_thresh']:.2f}"
+        f":offset={stats['target_offset']:.2f}"
+        f":linear=true:print_format=summary"
+    )
+
+
+def _compute_dub_gain_db(source_lufs: Optional[float], dub_wav: str) -> Optional[float]:
+    """Compute bounded gain (dB) to align a dub clip's loudness to the original video voice."""
+    if source_lufs is None or not Path(dub_wav).is_file():
+        return None
+    dub_stats = _measure_loudnorm_stats(["-i", str(dub_wav)], pre_filters=[])
+    if not dub_stats:
+        return None
+    delta = source_lufs - dub_stats["input_i"]
+    if abs(delta) < 0.4:
+        return None
+    return max(-18.0, min(18.0, delta))
 
 
 def _build_atempo_filters(tempo: float) -> list[str]:
@@ -502,6 +598,7 @@ def _cut_single_segment(
     dub_wav: Optional[str] = None,
     cpu_threads: int = 0,
     export_speed: float = 1.0,
+    dub_gain_db: Optional[float] = None,
 ) -> None:
     """Two-step fast + accurate seek; supports AI dubbing with automatic video speed-sync and global export speed."""
     orig_dur = max(0.05, end - start)
@@ -595,6 +692,9 @@ def _cut_single_segment(
 
     if has_dub:
         af_chain: list[str] = ["asetpts=PTS-STARTPTS"]
+        if dub_gain_db is not None:
+            af_chain.append(f"volume={dub_gain_db:+.2f}dB")
+            af_chain.append("alimiter=limit=0.95:level=disabled")
         af_chain.extend(_build_atempo_filters(speed))
         fade_s = min(max(0.0, audio_fade_ms / 1000.0), out_dur / 3.0)
         if fade_s >= 0.002:
@@ -602,24 +702,14 @@ def _cut_single_segment(
             af_chain.append(f"afade=t=in:st=0:d={fade_s:.4f}")
             af_chain.append(f"afade=t=out:st={fade_out_st:.4f}:d={fade_s:.4f}")
         af_chain.append(f"apad=whole_dur={out_dur:.4f}")
-        cmd.extend(["-af", ",".join(af_chain), "-c:a", "aac", "-b:a", "320k", "-ar", "48000"])
+        cmd.extend(["-af", ",".join(af_chain), "-c:a", "aac", "-b:a", "320k", "-ac", "2", "-ar", "48000"])
         cmd.extend(["-t", f"{out_dur:.4f}", "-f", "mpegts", str(seg_out)])
     elif include_audio:
+        # 切片阶段仅做裁剪、倍速、防爆音淡入淡出和统一双声道；人声清理/降噪/线性响度移至整轨统一处理
         af_chain = [
             f"atrim=start={accurate_seek:.4f}:duration={orig_dur:.4f}",
             "asetpts=PTS-STARTPTS",
         ]
-        if clean_voice:
-            af_chain.extend(
-                [
-                    "highpass=f=100",
-                    "adeclick",
-                    "deesser=i=0.35:m=0.5:f=0.5:s=o",
-                ]
-            )
-        denoise_f = DENOISE_FILTERS.get(denoise_level, "")
-        if denoise_f:
-            af_chain.append(denoise_f)
         af_chain.extend(_build_atempo_filters(speed))
         fade_s = min(max(0.0, audio_fade_ms / 1000.0), out_dur / 3.0)
         if fade_s >= 0.002:
@@ -628,7 +718,7 @@ def _cut_single_segment(
             af_chain.append(f"afade=t=out:st={fade_out_st:.4f}:d={fade_s:.4f}")
         af_chain.append(f"apad=whole_dur={out_dur:.4f}")
         cmd.extend(["-af", ",".join(af_chain)])
-        cmd.extend(["-c:a", "aac", "-b:a", "320k", "-ar", "48000"])
+        cmd.extend(["-c:a", "aac", "-b:a", "320k", "-ac", "2", "-ar", "48000"])
         cmd.extend(["-t", f"{out_dur:.4f}", "-f", "mpegts", str(seg_out)])
     else:
         cmd.append("-an")
@@ -880,18 +970,13 @@ def _export_mute_only(
             speed_tip = f" × {speed:g}x" if abs(speed - 1.0) >= 1e-3 else ""
             progress_cb(0.10, f"静音模式导出：正在提取并处理音轨{speed_tip}...")
 
+        base_lufs: Optional[float] = None
         if include_audio:
             base_wav = tmp_dir / "base_48k.wav"
             dec_cmd = [ffmpeg_bin, "-y", "-v", "error", "-i", str(video_path), "-vn"]
             af_base: list[str] = []
             if clean_voice:
-                af_base.extend(
-                    [
-                        "highpass=f=100",
-                        "adeclick",
-                        "deesser=i=0.35:m=0.5:f=0.5:s=o",
-                    ]
-                )
+                af_base.extend(CLEAN_VOICE_FILTERS)
             denoise_f = DENOISE_FILTERS.get(denoise_level, "")
             if denoise_f:
                 af_base.append(denoise_f)
@@ -901,6 +986,10 @@ def _export_mute_only(
             proc = subprocess.run(dec_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if proc.returncode != 0:
                 raise RuntimeError(f"FFmpeg 音频提取失败:\n{proc.stderr[-800:]}")
+            if dub_map:
+                base_stats = _measure_loudnorm_stats(["-i", str(base_wav)], pre_filters=[])
+                if base_stats:
+                    base_lufs = base_stats["input_i"]
             with wave.open(str(base_wav), "rb") as wf:
                 raw = wf.readframes(wf.getnframes())
             decoded = np.frombuffer(raw, dtype=np.int16).reshape(-1, ch)
@@ -937,6 +1026,10 @@ def _export_mute_only(
             dub_dur = max(0.05, get_wav_duration(dub_wav))
             fit_wav = tmp_dir / f"dub_{sid}.wav"
             af_parts: list[str] = []
+            gain_db = _compute_dub_gain_db(base_lufs, dub_wav)
+            if gain_db is not None:
+                af_parts.append(f"volume={gain_db:+.2f}dB")
+                af_parts.append("alimiter=limit=0.95:level=disabled")
             if dub_dur > win_dur + 0.01:
                 af_parts.extend(_build_atempo_filters(dub_dur / win_dur))
             af_parts.append(f"atrim=duration={win_dur:.4f}")
@@ -1006,10 +1099,12 @@ def _export_mute_only(
 
         af_out = _build_atempo_filters(speed)
         if normalize_audio:
-            af_out.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+            lin_ln = _build_linear_loudnorm_filter(["-i", str(mute_wav_path)], pre_filters=af_out)
+            if lin_ln:
+                af_out.append(lin_ln)
         if af_out:
             mux_cmd.extend(["-af", ",".join(af_out)])
-        mux_cmd.extend(["-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(output_video_path)])
+        mux_cmd.extend(["-c:a", "aac", "-b:a", "320k", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(output_video_path)])
 
         mproc = subprocess.run(mux_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if mproc.returncode != 0:
@@ -1153,6 +1248,18 @@ def cut_and_export(
         max_workers = 4 if use_nvenc else 2
         cpu_threads = 0
     try:
+        # 若存在补录音频，先测一次原片人声响度并缓存各补录片段对齐增益，消除拼接音量落差
+        dub_gain_cache: dict[str, Optional[float]] = {}
+        has_any_dub = any(iv.get("dub_wav") and Path(str(iv.get("dub_wav"))).is_file() for iv in intervals)
+        if has_any_dub and include_audio:
+            src_stats = _measure_loudnorm_stats(["-i", str(video_path)], pre_filters=[])
+            src_lufs = src_stats["input_i"] if src_stats else None
+            if src_lufs is not None:
+                for iv in intervals:
+                    dw = iv.get("dub_wav")
+                    if dw and dw not in dub_gain_cache and Path(str(dw)).is_file():
+                        dub_gain_cache[str(dw)] = _compute_dub_gain_db(src_lufs, str(dw))
+
         seg_files: list[Path] = [tmp_dir / f"seg_{idx:04d}.ts" for idx in range(1, total_clips + 1)]
         completed = 0
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -1172,6 +1279,7 @@ def cut_and_export(
                     iv.get("dub_wav"),
                     cpu_threads,
                     speed,
+                    dub_gain_cache.get(str(iv.get("dub_wav"))) if iv.get("dub_wav") else None,
                 ): idx
                 for idx, iv in enumerate(intervals, start=1)
             }
@@ -1197,41 +1305,52 @@ def cut_and_export(
             cur_t += real_dur
         target_duration = cur_t
 
-        if progress_cb:
-            progress_cb(
-                0.92,
-                "正在拼接成片并执行整轨响度均衡 (EBU R128)..."
-                if (normalize_audio and (include_audio or dub_map))
-                else "正在极速无损拼接成片 (-c copy)...",
-            )
-
         concat_list = tmp_dir / "concat.txt"
         concat_lines = [f"file '{p.as_posix()}'" for p in seg_files]
         concat_list.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
+
+        concat_input_args = ["-f", "concat", "-safe", "0", "-i", str(concat_list)]
+        whole_track_af: list[str] = []
+        if include_audio or has_any_dub:
+            if clean_voice:
+                whole_track_af.extend(CLEAN_VOICE_FILTERS)
+            denoise_f = DENOISE_FILTERS.get(denoise_level, "")
+            if denoise_f:
+                whole_track_af.append(denoise_f)
+
+        if progress_cb:
+            if normalize_audio and (include_audio or has_any_dub):
+                progress_cb(0.91, "正在执行整轨人声精修与两遍线性响度均衡 (无抽吸底噪)...")
+            elif whole_track_af:
+                progress_cb(0.92, "正在拼接成片并执行整轨人声清理/降噪...")
+            else:
+                progress_cb(0.92, "正在极速无损拼接成片 (-c copy)...")
+
+        if normalize_audio and (include_audio or has_any_dub):
+            lin_ln = _build_linear_loudnorm_filter(concat_input_args, pre_filters=whole_track_af)
+            if lin_ln:
+                whole_track_af.append(lin_ln)
 
         merge_cmd = [
             resolve_ffmpeg_bin("ffmpeg"),
             "-y",
             "-v",
             "error",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(concat_list),
+            *concat_input_args,
         ]
-        if normalize_audio and (include_audio or dub_map):
+        if whole_track_af:
             merge_cmd.extend(
                 [
                     "-c:v",
                     "copy",
                     "-af",
-                    "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    ",".join(whole_track_af),
                     "-c:a",
                     "aac",
                     "-b:a",
                     "320k",
+                    "-ac",
+                    "2",
                     "-ar",
                     "48000",
                 ]

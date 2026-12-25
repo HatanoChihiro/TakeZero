@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any, Iterator
 from core.runtime_env import (
     DUB_DIR,
     PROJECT_ROOT as _PROJECT_ROOT,
+    TMP_DIR,
     check_path_safety,
     configure_runtime_env,
     read_version_info,
@@ -46,7 +48,9 @@ from core.llm_editor import (
     test_ai_connectivity,
 )
 from core.service_manager import (
+    auto_start_preferred_tts,
     cleanup_all_services,
+    ensure_tts_service_ready,
     get_gptsovits_dir,
     get_gptsovits_webui_status,
     list_services,
@@ -96,6 +100,18 @@ async def _install_windows_asyncio_noise_filter() -> None:
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     await _install_windows_asyncio_noise_filter()
+
+    def _boot_tts() -> None:
+        try:
+            settings = load_userdata().get("settings", {})
+            preferred = str(settings.get("ttsBackend") or "indextts").strip()
+            auto_flag = settings.get("autoStartTts")
+            enabled = True if auto_flag is None else bool(auto_flag)
+            auto_start_preferred_tts(preferred_backend=preferred, auto_start_enabled=enabled)
+        except Exception:
+            pass
+
+    threading.Thread(target=_boot_tts, daemon=True, name="tts-autostart").start()
     try:
         yield
     finally:
@@ -395,8 +411,14 @@ def api_analyze(req: AnalyzeReq):
             if not cleaned_path or not Path(cleaned_path).is_file():
                 raise FileNotFoundError(f"找不到视频文件：{cleaned_path}")
 
+            last_asr_desc = ""
+
             def asr_cb(ratio: float, desc: str) -> None:
+                nonlocal last_asr_desc
                 q.put(_sse("progress", {"ratio": round(ratio * 0.65, 3), "desc": f"[1/2 语音听写] {desc}"}))
+                if desc and desc != last_asr_desc:
+                    last_asr_desc = desc
+                    q.put(_sse("llm_chunk", {"text": f"[1/2 语音听写] {desc}\n"}))
 
             # Auto-extract English/alphanumeric terms from optional reference script to enrich ASR hotwords
             effective_hotwords = (req.hotwords or "").strip()
@@ -416,6 +438,8 @@ def api_analyze(req: AnalyzeReq):
             )
             if not segments:
                 raise RuntimeError("未识别到有效语音内容，请检查视频音轨或语言设置。")
+
+            q.put(_sse("llm_chunk", {"text": "\n[2/2 AI 分析] 开始分析字幕与粗剪决策...\n"}))
 
             def llm_cb(ratio: float, desc: str) -> None:
                 q.put(_sse("progress", {"ratio": round(0.65 + ratio * 0.35, 3), "desc": f"[2/2 AI 分析] {desc}"}))
@@ -556,10 +580,114 @@ def _resolve_initial_dir(raw_path: str) -> str:
     return ""
 
 
+def _win32_pick_file(mode: str, init_dir: str) -> str | None:
+    """Fast native Win32 file picker via comdlg32.GetOpenFileNameW (immune to shell-extension stdout noise)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class OPENFILENAMEW(ctypes.Structure):
+            _fields_ = [
+                ("lStructSize", wintypes.DWORD),
+                ("hwndOwner", wintypes.HWND),
+                ("hInstance", wintypes.HINSTANCE),
+                ("lpstrFilter", wintypes.LPCWSTR),
+                ("lpstrCustomFilter", wintypes.LPWSTR),
+                ("nMaxCustFilter", wintypes.DWORD),
+                ("nFilterIndex", wintypes.DWORD),
+                ("lpstrFile", wintypes.LPWSTR),
+                ("nMaxFile", wintypes.DWORD),
+                ("lpstrFileTitle", wintypes.LPWSTR),
+                ("nMaxFileTitle", wintypes.DWORD),
+                ("lpstrInitialDir", wintypes.LPCWSTR),
+                ("lpstrTitle", wintypes.LPCWSTR),
+                ("Flags", wintypes.DWORD),
+                ("nFileOffset", wintypes.WORD),
+                ("nFileExtension", wintypes.WORD),
+                ("lpstrDefExt", wintypes.LPCWSTR),
+                ("lCustData", wintypes.LPARAM),
+                ("lpfnHook", wintypes.LPVOID),
+                ("lpTemplateName", wintypes.LPCWSTR),
+                ("pvReserved", wintypes.LPVOID),
+                ("dwReserved", wintypes.DWORD),
+                ("FlagsEx", wintypes.DWORD),
+            ]
+
+        if mode == "media":
+            flt = "音视频文件\0*.wav;*.mp3;*.m4a;*.flac;*.ogg;*.mp4;*.mov;*.mkv;*.avi;*.webm\0所有文件\0*.*\0\0"
+            title = "选择训练音频或视频"
+        else:
+            flt = "视频文件\0*.mp4;*.mov;*.mkv;*.avi;*.flv;*.webm;*.m4v;*.ts;*.wmv\0所有文件\0*.*\0\0"
+            title = "选择本地视频"
+
+        user32 = ctypes.windll.user32
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+        ]
+        user32.SetWindowPos.restype = wintypes.BOOL
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT,
+        ]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.DestroyWindow.restype = wintypes.BOOL
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+
+        # Hidden topmost toolwindow owner forces GetOpenFileNameW above the browser immediately
+        # WS_EX_TOPMOST (0x00000008) | WS_EX_TOOLWINDOW (0x00000080), WS_POPUP (0x80000000)
+        owner_hwnd = user32.CreateWindowExW(
+            0x00000008 | 0x00000080, "STATIC", "", 0x80000000,
+            0, 0, 0, 0, None, None, None, None,
+        )
+        try:
+            if owner_hwnd:
+                # HWND_TOPMOST = -1, SWP_NOSIZE | SWP_NOMOVE = 0x0003
+                user32.SetWindowPos(owner_hwnd, wintypes.HWND(-1), 0, 0, 0, 0, 0x0003)
+                user32.SetForegroundWindow(owner_hwnd)
+
+            buf = ctypes.create_unicode_buffer(32768)
+            ofn = OPENFILENAMEW()
+            ofn.lStructSize = ctypes.sizeof(OPENFILENAMEW)
+            ofn.hwndOwner = owner_hwnd or 0
+            ofn.lpstrFilter = flt
+            ofn.nFilterIndex = 1
+            ofn.lpstrFile = ctypes.cast(buf, wintypes.LPWSTR)
+            ofn.nMaxFile = len(buf)
+            ofn.lpstrInitialDir = init_dir if init_dir and os.path.isdir(init_dir) else None
+            ofn.lpstrTitle = title
+            # OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
+            ofn.Flags = 0x00080000 | 0x00001000 | 0x00000800 | 0x00000008
+
+            comdlg32 = ctypes.windll.comdlg32
+            if comdlg32.GetOpenFileNameW(ctypes.byref(ofn)):
+                val = buf.value.strip()
+                return os.path.normpath(val) if val else ""
+            if comdlg32.CommDlgExtendedError() == 0:
+                return ""
+        finally:
+            if owner_hwnd:
+                user32.DestroyWindow(owner_hwnd)
+    except Exception:
+        return None
+    return None
+
+
 def _pick_local_path(mode: str, initial_path: str = "") -> str:
     """Open a native OS file/folder picker and return the selected path (empty string if cancelled)."""
     norm_mode = mode if mode in ("dir", "media") else "video"
     init_dir = _resolve_initial_dir(initial_path)
+
+    # Windows: prefer direct Win32 GetOpenFileNameW for file picking (<50ms, zero stdout pollution)
+    if os.name == "nt" and norm_mode in ("video", "media"):
+        win_picked = _win32_pick_file(norm_mode, init_dir)
+        if win_picked is not None:
+            return win_picked
 
     # macOS: prefer native Finder dialog via osascript (avoids missing Tk in Homebrew Python)
     if sys.platform == "darwin":
@@ -603,12 +731,16 @@ def _pick_local_path(mode: str, initial_path: str = "") -> str:
         except Exception:
             pass
 
+    TMP_DIR.mkdir(parents=True, exist_ok=True)
+    out_file = TMP_DIR / f"pick_{uuid.uuid4().hex}.txt"
+    no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     env = {**os.environ, "PYTHONUTF8": "1"}
     tk_code = (
         "import os, sys, tkinter as tk\n"
         "from tkinter import filedialog\n"
         "mode = sys.argv[1]\n"
         "init_dir = sys.argv[2] if len(sys.argv) > 2 else ''\n"
+        "out_file = sys.argv[3]\n"
         "root = tk.Tk()\n"
         "root.withdraw()\n"
         "try:\n"
@@ -633,67 +765,70 @@ def _pick_local_path(mode: str, initial_path: str = "") -> str:
         "    )\n"
         "root.destroy()\n"
         "if picked:\n"
-        "    print(os.path.normpath(picked), flush=True)\n"
+        "    with open(out_file, 'w', encoding='utf-8') as _f:\n"
+        "        _f.write(os.path.normpath(picked))\n"
     )
     try:
-        proc = subprocess.run(
-            [sys.executable, "-c", tk_code, norm_mode, init_dir],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            timeout=300,
-        )
-        if proc.returncode == 0:
-            return (proc.stdout or "").strip()
-    except subprocess.TimeoutExpired:
-        return ""
-    except Exception:
-        pass
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-c", tk_code, norm_mode, init_dir, str(out_file)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                timeout=300,
+                creationflags=no_win,
+            )
+            if proc.returncode == 0:
+                return out_file.read_text(encoding="utf-8").strip() if out_file.is_file() else ""
+        except subprocess.TimeoutExpired:
+            return ""
+        except Exception:
+            pass
 
-    # Fallback when portable Python lacks Tcl/Tk on Windows
-    if os.name == "nt":
-        escaped_dir = init_dir.replace("'", "''")
-        if norm_mode == "dir":
-            ps_script = (
-                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-                "Add-Type -AssemblyName System.Windows.Forms; "
-                "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                "$d.Description = '选择导出目录'; "
-                + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.SelectedPath = '{escaped_dir}' }}; " if escaped_dir else "")
-                + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
+        # Fallback when portable Python lacks Tcl/Tk on Windows (write via temp file to avoid shell stdout pollution)
+        if os.name == "nt":
+            escaped_dir = init_dir.replace("'", "''")
+            escaped_out = str(out_file).replace("'", "''")
+            write_line = (
+                f"[System.IO.File]::WriteAllText('{escaped_out}', $val, [System.Text.UTF8Encoding]::new($false))"
             )
-        elif norm_mode == "media":
-            ps_script = (
-                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-                "Add-Type -AssemblyName System.Windows.Forms; "
-                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
-                "$d.Title = '选择训练音频或视频'; "
-                "$d.Filter = '音视频文件|*.wav;*.mp3;*.m4a;*.flac;*.ogg;*.mp4;*.mov;*.mkv;*.avi;*.webm|所有文件|*.*'; "
-                + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.InitialDirectory = '{escaped_dir}' }}; " if escaped_dir else "")
-                + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+            if norm_mode == "dir":
+                ps_script = (
+                    "Add-Type -AssemblyName System.Windows.Forms; "
+                    "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                    "$d.Description = '选择导出目录'; "
+                    + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.SelectedPath = '{escaped_dir}' }}; " if escaped_dir else "")
+                    + f"if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ $val = $d.SelectedPath; {write_line} }}"
+                )
+            elif norm_mode == "media":
+                ps_script = (
+                    "Add-Type -AssemblyName System.Windows.Forms; "
+                    "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                    "$d.Title = '选择训练音频或视频'; "
+                    "$d.Filter = '音视频文件|*.wav;*.mp3;*.m4a;*.flac;*.ogg;*.mp4;*.mov;*.mkv;*.avi;*.webm|所有文件|*.*'; "
+                    + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.InitialDirectory = '{escaped_dir}' }}; " if escaped_dir else "")
+                    + f"if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ $val = $d.FileName; {write_line} }}"
+                )
+            else:
+                ps_script = (
+                    "Add-Type -AssemblyName System.Windows.Forms; "
+                    "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                    "$d.Title = '选择本地视频'; "
+                    "$d.Filter = '视频文件|*.mp4;*.mov;*.mkv;*.avi;*.flv;*.webm;*.m4v;*.ts;*.wmv|所有文件|*.*'; "
+                    + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.InitialDirectory = '{escaped_dir}' }}; " if escaped_dir else "")
+                    + f"if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ $val = $d.FileName; {write_line} }}"
+                )
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=300,
+                creationflags=no_win,
             )
-        else:
-            ps_script = (
-                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-                "Add-Type -AssemblyName System.Windows.Forms; "
-                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
-                "$d.Title = '选择本地视频'; "
-                "$d.Filter = '视频文件|*.mp4;*.mov;*.mkv;*.avi;*.flv;*.webm;*.m4v;*.ts;*.wmv|所有文件|*.*'; "
-                + (f"if (Test-Path -LiteralPath '{escaped_dir}') {{ $d.InitialDirectory = '{escaped_dir}' }}; " if escaped_dir else "")
-                + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
-            )
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=300,
-        )
-        if proc.returncode == 0:
-            return (proc.stdout or "").strip()
+            if proc.returncode == 0:
+                return out_file.read_text(encoding="utf-8").strip() if out_file.is_file() else ""
+    finally:
+        out_file.unlink(missing_ok=True)
 
     raise RuntimeError("当前运行环境无法打开系统文件选择对话框，请直接粘贴本地路径。")
 
@@ -892,6 +1027,9 @@ def api_gptsovits_train(req: TrainGptReq):
 @app.post("/api/tts/dub-one")
 def api_dub_one(req: DubOneReq) -> dict[str, Any]:
     try:
+        ok, err_msg = ensure_tts_service_ready(req.backend, req.base_url)
+        if not ok:
+            raise RuntimeError(err_msg)
         wav_path, dur = synthesize_segment(
             text=req.text,
             out_dir=DUB_DIR,
@@ -943,6 +1081,10 @@ def api_dub_all(req: DubAllReq):
             targets = [s for s in req.segments if int(s["id"]) in keep_set and str(s.get("text", "")).strip()]
             if not targets:
                 raise RuntimeError("没有可配音的保留片段。")
+            q.put(_sse("progress", {"ratio": 0.0, "desc": "正在确认语音合成引擎就绪..."}))
+            ok, err_msg = ensure_tts_service_ready(req.backend, req.base_url)
+            if not ok:
+                raise RuntimeError(err_msg)
             dub_map: dict[str, str] = {}
             total = len(targets)
             for idx, seg in enumerate(targets, start=1):

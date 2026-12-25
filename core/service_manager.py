@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import atexit
 import os
+import platform
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from core.runtime_env import (
     LOGS_DIR,
@@ -72,6 +75,9 @@ SERVICE_SPECS: dict[str, ServiceSpec] = {
         cwd=_GPTSOVITS_DIR,
         cmd=[_TTS_PYTHON, "api_v2.py", "-a", "127.0.0.1", "-p", str(_GPTSOVITS_PORT)],
         marker_files=("api_v2.py",),
+        extra_env={
+            "CUDAGraph": "0",
+        },
     ),
     "gptsovits_webui": ServiceSpec(
         id="gptsovits_webui",
@@ -444,6 +450,138 @@ def stop_service(service_id: str) -> dict[str, Any]:
     if not svc:
         return {"ok": False, "message": f"未知服务: {service_id}"}
     return svc.stop()
+
+
+def detect_gpu_vram_gb() -> float:
+    """Detect max GPU VRAM in GiB (NVIDIA via nvidia-smi, Apple Silicon via half unified memory)."""
+    try:
+        if sys.platform == "darwin" and platform.machine().lower() == "arm64":
+            res = subprocess.run(
+                ["sysctl", "-n", "hw.memsize"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip().isdigit():
+                return (int(res.stdout.strip()) / (1024 ** 3)) * 0.5
+            return 0.0
+
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "timeout": 2.5,
+            "check": False,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        res = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            **kwargs,
+        )
+        if res.returncode != 0:
+            return 0.0
+        vals: list[int] = []
+        for line in res.stdout.splitlines():
+            s = line.strip()
+            if s.isdigit():
+                vals.append(int(s))
+        if vals:
+            return max(vals) / 1024.0
+    except Exception:
+        pass
+    return 0.0
+
+
+def _is_local_service_url(base_url: str, port: int) -> bool:
+    cleaned = (base_url or "").strip()
+    if not cleaned:
+        return True
+    try:
+        parsed = urlparse(cleaned if "://" in cleaned else f"http://{cleaned}")
+        host = (parsed.hostname or "").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            return False
+        url_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return url_port == port
+    except Exception:
+        return False
+
+
+def ensure_tts_service_ready(
+    backend: str,
+    base_url: str = "",
+    timeout_s: float = 90.0,
+) -> tuple[bool, str]:
+    """Auto-start the requested local TTS engine on demand and wait until its port is open."""
+    backend_map = {"indextts": "indextts", "gpt_sovits": "gptsovits"}
+    sid = backend_map.get((backend or "").strip())
+    if not sid:
+        return True, ""
+
+    svc = _MANAGED[sid]
+    if not _is_local_service_url(base_url, svc.spec.port):
+        return True, ""
+    if is_port_open(svc.spec.port):
+        return True, ""
+
+    installed, hint = svc._check_installed()
+    if not installed:
+        return False, hint or f"未检测到本地 {svc.spec.name} 引擎"
+
+    other_sid = "gptsovits" if sid == "indextts" else "indextts"
+    if is_port_open(_MANAGED[other_sid].spec.port) and detect_gpu_vram_gb() < 14.0:
+        stop_service(other_sid)
+
+    res = start_service(sid)
+    if not res.get("ok"):
+        return False, str(res.get("message") or f"启动 {svc.spec.name} 失败")
+
+    deadline = time.monotonic() + max(5.0, float(timeout_s))
+    while time.monotonic() < deadline:
+        if is_port_open(svc.spec.port):
+            return True, f"已自动启动 {svc.spec.name}"
+        if svc.proc is not None and svc.proc.poll() is not None and not is_port_open(svc.spec.port):
+            return False, f"{svc.spec.name} 启动后意外退出，请检查服务日志"
+        time.sleep(0.4)
+    return False, f"等待 {svc.spec.name} 启动超时 (:{svc.spec.port})"
+
+
+def auto_start_preferred_tts(
+    preferred_backend: str = "indextts",
+    auto_start_enabled: bool = True,
+    min_vram_gb: float = 7.5,
+) -> dict[str, Any]:
+    """Auto-start at most one installed local TTS engine on app launch when VRAM is sufficient."""
+    env_flag = os.getenv("AUTO_START_TTS", "").strip().lower()
+    if env_flag in ("0", "false", "no"):
+        return {"started": False, "reason": "disabled_by_env"}
+    if not auto_start_enabled and env_flag not in ("1", "true", "yes"):
+        return {"started": False, "reason": "disabled_by_user"}
+    if preferred_backend == "openai_tts":
+        return {"started": False, "reason": "external_backend"}
+
+    vram_gb = detect_gpu_vram_gb()
+    if vram_gb < min_vram_gb:
+        print(f"[AutoStart] 检测到可用显存不足 8GB ({vram_gb:.1f}GB)，跳过自动启动本地 TTS（首次补录时将按需启动）")
+        return {"started": False, "reason": "low_vram", "vram_gb": vram_gb}
+
+    order = ("gptsovits", "indextts") if preferred_backend == "gpt_sovits" else ("indextts", "gptsovits")
+    chosen = ""
+    for sid in order:
+        if _MANAGED[sid]._check_installed()[0]:
+            chosen = sid
+            break
+    if not chosen:
+        return {"started": False, "reason": "not_installed"}
+
+    if is_port_open(_MANAGED[chosen].spec.port):
+        return {"started": False, "service": chosen, "reason": "already_running"}
+
+    res = start_service(chosen)
+    if res.get("ok"):
+        print(f"[AutoStart] 已随主程序自动后台启动 {_MANAGED[chosen].spec.name} (:{_MANAGED[chosen].spec.port})")
+    return {"started": bool(res.get("ok")), "service": chosen, "vram_gb": vram_gb, "message": res.get("message", "")}
 
 
 def get_gptsovits_dir() -> Path:

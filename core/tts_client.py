@@ -169,6 +169,7 @@ def synthesize_segment(
                     "prompt_lang": "zh",
                     "media_type": "wav",
                     "streaming_mode": False,
+                    "use_cuda_graph": False,
                 }
                 resp = client.post(f"{url_root}/tts", json=payload)
             elif backend == "indextts":
